@@ -16,7 +16,7 @@ export function SpecialBanner() {
   const name = MAIN_CUSTOMERS.find((m) => m.id === customerId)?.name ?? '손님';
   return (
     <div className="special-banner" role="status">
-      <strong>{name}</strong> 손님이 이야기를 나누고 싶어 기다리고 있어요 — 새 손님은 받지 않고 대기열을 정리하는 중
+      <strong>{name}</strong> 손님이 이야기를 기다려요 · 줄 선 손님까지만 응대 중
     </div>
   );
 }

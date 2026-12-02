@@ -149,21 +149,25 @@ function ServiceStatusBadge({ s }: { s: GameState }) {
   if (closing) text = '마감 중 · 남은 손님만 응대';
   else if (s.special.status === 'dialogue') text = '대화 중 · 영업 잠시 멈춤';
   else if (talk) text = '대화 요청 · 줄 선 손님만 응대';
-  if (!text) return null;
-  return <span className={`chip status-badge ${closing ? 'chip-warn' : 'chip-event'}`} role="status">{text}</span>;
+  const events = s.events.map((e) => EVENTS.find((d) => d.kind === e.kind)?.title).filter(Boolean) as string[];
+  if (!text && !events.length) return null;
+  return (
+    <div className="sub-hud">
+      {text && <span className={`chip status-badge ${closing ? 'chip-warn' : 'chip-talk'}`} role="status">{text}</span>}
+      {events.map((t) => (
+        <span key={t} className="chip chip-event small"><Icon name="star" size={16} /> {t}</span>
+      ))}
+    </div>
+  );
 }
 
 function Hud({ s, onCloseEarly }: { s: GameState; onCloseEarly: () => void }) {
   const stageDef = STAGES.find((d) => d.stage === s.stage);
   const remaining = selectors.remainingMs(s);
-  const events = s.events.map((e) => EVENTS.find((d) => d.kind === e.kind)?.title).filter(Boolean);
   return (
     <div className="hud" style={box(L.hud)}>
       <span className="chip"><Icon name="calendar" /> {s.day}일차</span>
       <span className="chip chip-stage">{stageDef?.name ?? `LV.${s.stage}`}</span>
-      {events.map((t) => (
-        <span key={t} className="chip chip-event"><Icon name="star" size={18} /> {t}</span>
-      ))}
       <span className="hud-spacer" />
       <span className={`chip chip-time ${remaining < 15000 ? 'urgent' : ''}`}><Icon name="clock" /> {formatClock(remaining)}</span>
       <span className="chip"><Icon name="coin" /> {won(s.cash)}</span>
@@ -221,7 +225,9 @@ function OrderingView({ s }: { s: GameState }) {
   if (!c) {
     return (
       <div className="ordering empty" style={box(L.ordering)}>
-        <span className="muted-light">{s.acceptingCustomers ? '손님을 기다리는 중…' : '오늘 영업을 마무리하는 중…'}</span>
+        <span className="muted-light">
+          {s.today.closedEarly || s.clock >= s.dayEndClock ? '오늘 영업을 마무리하는 중…' : s.special.status !== 'none' ? '이야기를 기다리는 손님이 있어요…' : '손님을 기다리는 중…'}
+        </span>
       </div>
     );
   }
