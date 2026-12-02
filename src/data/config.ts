@@ -4,8 +4,10 @@ import type { GameConfig } from '../contracts/types';
  * 전체 밸런스 설정 — 모든 수치는 사용자 미확정 임시값(provisional).
  * 플레이 가능성 기준으로 정했으며 사용자 확인 전 확정으로 취급하지 않는다.
  *
- * 1마리 기준(임시): 반죽 60g(하판 36g = 60%, 뚜껑 24g) + 속 25g(메뉴별 상이).
- * 하판 36g ÷ 24g/s ≈ 1.5초 길게 누름, 속 25g ÷ 20g/s ≈ 1.25초.
+ * 1마리 기준(임시): 반죽 60g(하판 36g = 60%, 뚜껑 24g) + 속 18~28g(메뉴별 상이).
+ * 조작(D026a): 금형을 누르면 반죽/속재료/뚜껑 반죽이 자동으로 채워진다(필요량에서 정지).
+ * 자동 투입 연출 시간(임시): 하판 36g ÷ 36g/s = 1.0초, 뚜껑 24g ÷ 36g/s ≈ 0.67초,
+ * 속 25g ÷ 25g/s = 1.0초 (18g 0.72초 ~ 28g 1.12초).
  */
 export const CONFIG: GameConfig = {
   status: 'provisional',
@@ -25,13 +27,13 @@ export const CONFIG: GameConfig = {
     matcha: 0,
   },
   startingBags: 40,
-  dayLengthMs: 180000, // 영업 약 3분 (임시)
+  dayLengthMs: 300000, // 영업 약 5분 (임시, R3 '시간 촉박' 피드백으로 3분→5분)
   batterBaseRatio: 0.6,
-  pourRateGPerSec: 24,
-  fillRateGPerSec: 20,
-  // 1면/2면 판정 (굽기 시작 시점 기준 ms): 4초 전 덜익음, 4~7초 정상, 7초 후 탐
-  side1: { greenStartMs: 4000, greenEndMs: 7000 },
-  side2: { greenStartMs: 4000, greenEndMs: 7000 },
+  pourRateGPerSec: 36, // 자동 투입 반죽 속도 (임시): 하판 약 1초, 뚜껑 약 0.7초
+  fillRateGPerSec: 25, // 자동 투입 속재료 속도 (임시): 약 1초
+  // 1면/2면 판정 (굽기 시작 시점 기준 ms, 임시): 3.5초 전 덜익음, 3.5~9.5초 적당, 9.5초 후 탐
+  side1: { greenStartMs: 3500, greenEndMs: 9500 },
+  side2: { greenStartMs: 3500, greenEndMs: 9500 },
   /**
    * 재고 이미지 단계 경계 — stockFullG 대비 "비율"(0~1) 4개, 오름차순.
    *   g == 0                     → 0 (공통 빈 통 empty.png)
@@ -82,7 +84,9 @@ export const CONFIG: GameConfig = {
   leaveAnimMs: 1200,
   priceMinRatio: 0.5,
   priceMaxRatio: 2,
-  arrivalSpreadRatio: 0.85,
+  arrivalSpreadRatio: 0.85,      // 영업 5분 중 앞 85%(약 4분 15초)에 도착 분산. 방문 수는 그대로 두어 3분 대비 밀도 약 40% 감소
+  defaultShopName: '우리 붕어빵', // 가게 이름 미입력 시 기본값 (D108, 문구 임시)
+  shopNameMaxLength: 10,          // 가게 이름 최대 글자 수 (임시)
 };
 
 /** 호감도 단계 기준(임시). 대사 minAffinity 에 사용. */

@@ -7,7 +7,7 @@
  */
 import type { SaveResult, StorageApi } from '../contracts/api';
 import type { GameState } from '../contracts/types';
-import { SCHEMA_VERSION, normalizeLoaded } from '../game/reducer';
+import { SCHEMA_VERSION, normalizeLoaded, sanitizeShopName } from '../game/reducer';
 
 const DB_NAME = 'baking-days';
 const DB_VERSION = 1;
@@ -22,7 +22,8 @@ interface SaveRecord {
 
 /** schemaVersion n → n+1 변환. 스키마를 바꾸면 여기에 추가하고 SCHEMA_VERSION 을 올린다. */
 const MIGRATIONS: Record<number, (s: Record<string, unknown>) => Record<string, unknown>> = {
-  // 예: 1: (s) => ({ ...s, newField: default, schemaVersion: 2 }),
+  // v1 → v2: 가게 이름(D108) 추가. 옛 저장에는 기본 이름을 채운다.
+  1: (s) => ({ ...s, shopName: sanitizeShopName(typeof s.shopName === 'string' ? s.shopName : undefined), schemaVersion: 2 }),
 };
 
 let lastLoadError: string | null = null;

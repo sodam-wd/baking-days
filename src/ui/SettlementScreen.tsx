@@ -1,12 +1,13 @@
 import { gameStore, useGame } from '../game';
 import { MAIN_CUSTOMERS, SPECIAL_DIALOGUES } from '../data';
-import { Icon, won } from './common';
+import { Icon, displayShopName, won } from './common';
 import { ShopFront } from './ShopFront';
 
 export function SettlementScreen() {
   const t = useGame((s) => s.today);
   const cash = useGame((s) => s.cash);
   const stage = useGame((s) => s.stage);
+  const shopName = useGame((s) => s.shopName);
   const profit = t.revenue - t.ingredientCost;
   const talks = t.specialTalks.map((id) => {
     const d = SPECIAL_DIALOGUES.find((x) => x.id === id);
@@ -24,8 +25,9 @@ export function SettlementScreen() {
   ];
   return (
     <div className="screen settlement-screen">
-      <ShopFront stage={stage} className="settle-bg" />
+      <ShopFront stage={stage} className="settle-bg" name={shopName} />
       <div className="settle-card">
+        <p className="settle-shop">{displayShopName(shopName)}</p>
         <h2><Icon name="coin" size={30} /> {t.day}일차 정산{t.closedEarly ? ' (조기 마감)' : ''}</h2>
         <table className="settle-table">
           <tbody>

@@ -1,4 +1,4 @@
-// visual(T2) 소유. 16:9 스테이지 스케일, 화면 라우팅, 영업 TICK 루프.
+// visual 소유. 풀블리드 스테이지 스케일(D105), 화면 라우팅, 영업 TICK 루프.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { gameStore, useGame, startAutosave } from '../game';
 import { STAGE_W, STAGE_H, MAX_TICK_DT_MS } from './layout';
@@ -10,20 +10,31 @@ import { ClosedScreen } from './ClosedScreen';
 import { Toasts } from './Toasts';
 import './styles.css';
 
+/**
+ * 풀블리드 스테이지(D105): 레터박스 없이 뷰포트를 정확히 채운다.
+ * scale = min(vw/1280, vh/720), 논리 크기 = (vw/scale)×(vh/scale) ≥ 1280×720.
+ */
 function useStageScale() {
-  const [view, setView] = useState({ scale: 1, portrait: false });
+  const [view, setView] = useState({ scale: 1, w: STAGE_W, h: STAGE_H, portrait: false });
   useLayoutEffect(() => {
     const update = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      setView({ scale: Math.min(w / STAGE_W, h / STAGE_H), portrait: h > w * 1.05 });
+      const vv = window.visualViewport;
+      const vw = window.innerWidth;
+      // 모바일 키보드가 올라오면 보이는 영역(visualViewport)에 맞춰 입력창이 가려지지 않게 한다
+      const vh = vv ? Math.min(window.innerHeight, vv.height) : window.innerHeight;
+      const scale = Math.max(0.01, Math.min(vw / STAGE_W, vh / STAGE_H));
+      setView({ scale, w: vw / scale, h: vh / scale, portrait: vh > vw * 1.05 });
     };
     update();
     window.addEventListener('resize', update);
     window.addEventListener('orientationchange', update);
+    window.visualViewport?.addEventListener('resize', update);
+    document.addEventListener('fullscreenchange', update);
     return () => {
       window.removeEventListener('resize', update);
       window.removeEventListener('orientationchange', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      document.removeEventListener('fullscreenchange', update);
     };
   }, []);
   return view;
@@ -60,7 +71,7 @@ function useServiceTicker(paused: boolean) {
 let autosaveStarted = false;
 
 export function App() {
-  const { scale, portrait } = useStageScale();
+  const { scale, w, h, portrait } = useStageScale();
   const phase = useGame((s) => s.phase);
   // 세로 회전 안내 중에는 영업 시계를 멈춘다
   useServiceTicker(portrait);
@@ -95,7 +106,17 @@ export function App() {
     <div className="viewport">
       <div
         className="stage"
-        style={{ width: STAGE_W, height: STAGE_H, transform: `translate(-50%, -50%) scale(${scale})` }}
+        style={{
+          width: w,
+          height: h,
+          transform: `scale(${scale})`,
+          ['--scale' as string]: scale,
+          ['--sw' as string]: `${w}px`,
+          ['--sh' as string]: `${h}px`,
+          // 가운데 1280×720 설계 박스의 스테이지 내 위치(가로 가운데, 아래 정렬)
+          ['--dx' as string]: `${(w - STAGE_W) / 2}px`,
+          ['--dy' as string]: `${h - STAGE_H}px`,
+        }}
       >
         {screen}
         <Toasts />

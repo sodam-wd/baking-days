@@ -1,18 +1,21 @@
 /**
  * 영업 화면 (1인칭, 한 화면 조리·판매, 작업대 전환 없음 D038–049).
- * service_provisional.png 는 배경으로만 쓰고, 목업에 그려진 UI/도구는 CSS 패널로 가린 뒤 실제 클릭 요소를 배치한다.
+ * D105/D106: 풀블리드. 네모 패널 없이 나무 카운터 위에 속재료 통 2줄×5, 큰 불판(금형 2줄×4), 우측 트레이, 좌측 봉투.
+ * 최대 구성(금형 8, 속재료 10) 기준 고정 크기. 잠긴 칸도 채워서 작업대가 항상 꽉 차 보인다.
+ * 상단 손님 영역은 D041(좌측 대기열 / 가운데 정면 손님 / 우측 주문 말풍선) 유지.
  */
-import { useEffect, useState, type CSSProperties } from 'react';
-import type { CustomerInstance, GameState, IngredientId, RecipeId, Stage } from '../contracts/types';
+import { useState, type CSSProperties } from 'react';
+import type { CustomerInstance, GameState, RecipeId, Stage } from '../contracts/types';
+import { RECIPE_IDS } from '../contracts/types';
 import { gameStore, selectors, useGame } from '../game';
-import { CONFIG, EVENTS, MAIN_CUSTOMERS, ORDER_PHRASES, SMALL_TALKS, STAGES } from '../data';
+import { CONFIG, EVENTS, MAIN_CUSTOMERS, ORDER_PHRASES, RECIPES, SMALL_TALKS, STAGES } from '../data';
 import {
   SERVICE_BACKGROUND, bagImage, cookingImage, menuImage, orderingImage, queueImage, stockImage, toolImage,
 } from '../assets/manifest';
-import { SafeImg, PersonFallback, FishFallback } from './SafeImg';
-import { Pan, QUALITY_LABEL } from './Pan';
-import { ConfirmDialog, Icon, formatClock, grams, recipeName, recipeOf, won } from './common';
-import { SERVICE_LAYOUT as L, SERVICE_THEME, PERSON_COLORS, PAN_GRID, PLANT_SPOTS, type Rect } from './layout';
+import { SafeImg, PersonFallback, FishFallback, TrimmedImg } from './SafeImg';
+import { LockedPan, Pan, panWaitsFilling } from './Pan';
+import { ConfirmDialog, Icon, displayShopName, formatClock, grams, recipeName, recipeOf, won } from './common';
+import { SERVICE_LAYOUT as L, SERVICE_THEME, PERSON_COLORS, PLANT_SPOTS, type Rect } from './layout';
 import { DialogueOverlay, SpecialBanner } from './DialogueOverlay';
 
 const box = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
@@ -34,59 +37,48 @@ function fillTemplate(t: string, menu: string, qty: number | string = ''): strin
 export function ServiceScreen() {
   const s = useGame((st) => st);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [traySel, setTraySel] = useState<string | null>(null);
-  const traySelItem = s.tray.find((t) => t.uid === traySel) ?? null;
-
-  // window blur / 탭 숨김 시 길게 누르기 종료(D026 hold 안전 처리)
-  useEffect(() => {
-    const endAll = () => {
-      const st = gameStore.getState();
-      st.pans.forEach((p) => {
-        if (p.holdStartClock != null || p.holding != null) gameStore.dispatch({ type: 'HOLD_END', panId: p.id });
-      });
-    };
-    const onVis = () => {
-      if (document.visibilityState !== 'visible') endAll();
-    };
-    window.addEventListener('blur', endAll);
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      window.removeEventListener('blur', endAll);
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, []);
-
-  const theme = SERVICE_THEME[s.stage];
   const inDialogue = s.special.status === 'dialogue';
+  const dim = inDialogue ? 'dimmed' : '';
 
   return (
     <div className={`screen service-screen stage-${s.stage}`}>
-      <ServiceBackdrop stage={s.stage} />
+      <ServiceBackdrop stage={s.stage} shopName={s.shopName} />
+      {/* 나무 카운터: 손님(대기열/정면) 아랫부분을 가리고 그 위에 작업대 물건이 바로 놓인다 */}
+      <div
+        className="counter-top"
+        aria-hidden
+        style={{
+          ['--counter' as string]: SERVICE_THEME[s.stage].counter,
+          ['--counter-edge' as string]: SERVICE_THEME[s.stage].counterEdge,
+          ['--counter-y' as string]: `${L.counterTop}px`,
+        }}
+      />
+      {/* 좌측 가장자리 그룹 */}
+      <div className="edge-left">
+        <QueueView s={s} />
+        <div className={`bench-part ${dim}`}>
+          <Bags s={s} />
+          <BatterPot s={s} />
+        </div>
+      </div>
+      {/* 가운데 1280×720 설계 박스 (아래 정렬) */}
+      <div className="design-box">
+        {!inDialogue && <OrderingView s={s} />}
+        <div className={`bench-part ${dim}`}>
+          <Tubs s={s} />
+          <Griddle s={s} />
+        </div>
+      </div>
+      {/* 우측 가장자리 그룹 */}
+      <div className="edge-right">
+        {!inDialogue && <OrderBubble s={s} />}
+        <div className={`bench-part ${dim}`}>
+          <MenuBoard s={s} />
+          <Tray s={s} />
+        </div>
+      </div>
       <Hud s={s} onCloseEarly={() => setConfirmClose(true)} />
-      <ServiceStatusBadge s={s} />
-      <QueueView s={s} />
-      {/* 특별 대화 중엔 같은 자리에 대화 손님이 선다(1인칭 화면 유지) */}
-      {!inDialogue && <OrderingView s={s} />}
-      {!inDialogue && <OrderBubble s={s} />}
-      <SpecialBanner />
-      <div className={`counter ${inDialogue ? 'dimmed' : ''}`} style={{ ...box(L.counter), background: `linear-gradient(180deg, ${theme.counter}, ${theme.counterEdge})` }} aria-disabled={inDialogue}>
-        <div className="counter-edge" />
-      </div>
-      <div className={`workbench ${inDialogue ? 'dimmed' : ''}`}>
-        <BatterPot s={s} />
-        <Tubs s={s} />
-        <Pans s={s} />
-        <Tray s={s} sel={traySel} setSel={setTraySel} />
-        <BinButton
-          selItem={traySelItem}
-          onDiscard={() => {
-            if (traySelItem) gameStore.dispatch({ type: 'DISCARD_TRAY', uid: traySelItem.uid });
-            setTraySel(null);
-          }}
-        />
-        <Bags s={s} />
-        <LeftTools s={s} />
-      </div>
+      <SubHud s={s} />
       {inDialogue && <DialogueOverlay />}
       {confirmClose && (
         <ConfirmDialog
@@ -105,73 +97,80 @@ export function ServiceScreen() {
   );
 }
 
-/** 단계별 배경 레이어: 간판/벽/조명/장식 (목업 UI는 패널로 가림) */
-function ServiceBackdrop({ stage }: { stage: Stage }) {
+/** 단계별 배경 레이어: 창밖 거리/벽/차양/간판(가게 이름)/조명/장식 + 나무 카운터. 스테이지 전체를 덮는다. */
+function ServiceBackdrop({ stage, shopName }: { stage: Stage; shopName: string }) {
   const t = SERVICE_THEME[stage];
   return (
     <div className="service-backdrop" aria-hidden>
+      {/* 기존 불완전 배경(목업)은 맨 뒤 바탕으로만 두고, 창/카운터 레이어가 그 위를 덮는다 */}
       <SafeImg src={SERVICE_BACKGROUND} alt="" className="service-bg-img" fit="cover" fallback={<div className="service-bg-fallback" />} />
-      {/* 창밖 거리(목업의 상단 UI를 가리는 패널) */}
-      <div className="window-panel" style={{ ...box(L.customerZone), ['--wall' as string]: t.wall }}>
+      <div className="window-panel" style={{ ['--wall' as string]: t.wall }}>
         <div className="window-glass" style={{ opacity: 0.9 - t.light * 0.2 }}>
+          <div className="street-far" />
           <div className="snow" />
         </div>
         <div className="window-light" style={{ opacity: t.light }} />
         <div className="window-frame" />
       </div>
-      {/* 차양 */}
-      <div className="service-awning" style={{ background: `repeating-linear-gradient(90deg, ${t.awning[0]} 0 40px, ${t.awning[1]} 40px 80px)` }} />
-      <div className="service-sign">
-        <svg viewBox="0 0 120 80" width="26" height="18" aria-hidden><path d="M8 40 C8 22 26 8 52 8 C74 8 88 18 96 28 L114 12 C118 22 118 30 110 40 C118 50 118 58 114 68 L96 52 C88 62 74 72 52 72 C26 72 8 58 8 40 Z" fill="#E9B567" stroke="#5d3b2f" strokeWidth="8" /></svg>
-        {t.signText}
-      </div>
+      <div className="service-awning" style={{ background: `repeating-linear-gradient(90deg, ${t.awning[0]} 0 44px, ${t.awning[1]} 44px 88px)` }} />
       {t.stringLights && (
         <div className="string-lights">
-          {Array.from({ length: 24 }, (_, i) => (
-            <span key={i} style={{ left: `${(i + 0.5) * (100 / 24)}%`, top: 4 + Math.sin((i / 23) * Math.PI) * 10 }} />
+          {Array.from({ length: 32 }, (_, i) => (
+            <span key={i} style={{ left: `${(i + 0.5) * (100 / 32)}%`, top: 4 + Math.sin((i / 31) * Math.PI) * 10 }} />
           ))}
         </div>
       )}
-      {Array.from({ length: t.plants }, (_, i) => (
-        <div key={i} className="deco-plant" style={{ left: PLANT_SPOTS[i].x, top: PLANT_SPOTS[i].y }}>
-          <svg viewBox="0 0 40 60" width="40" height="60"><path d="M8 40 L32 40 L29 58 L11 58 Z" fill="#c9774f" stroke="#5d3b2f" strokeWidth="2" /><ellipse cx="14" cy="28" rx="8" ry="13" fill="#7f9a6f" stroke="#5d3b2f" strokeWidth="1.5" /><ellipse cx="26" cy="26" rx="8" ry="14" fill="#A4B39A" stroke="#5d3b2f" strokeWidth="1.5" /></svg>
-        </div>
-      ))}
+      <div className="plants-box">
+        {Array.from({ length: t.plants }, (_, i) => (
+          <div key={i} className="deco-plant" style={{ left: PLANT_SPOTS[i].x, top: PLANT_SPOTS[i].y }}>
+            <svg viewBox="0 0 40 60" width="40" height="60"><path d="M8 40 L32 40 L29 58 L11 58 Z" fill="#c9774f" stroke="#5d3b2f" strokeWidth="2" /><ellipse cx="14" cy="28" rx="8" ry="13" fill="#7f9a6f" stroke="#5d3b2f" strokeWidth="1.5" /><ellipse cx="26" cy="26" rx="8" ry="14" fill="#A4B39A" stroke="#5d3b2f" strokeWidth="1.5" /></svg>
+          </div>
+        ))}
+      </div>
+      <div className="service-sign">
+        <svg viewBox="0 0 120 80" width="28" height="19" aria-hidden><path d="M8 40 C8 22 26 8 52 8 C74 8 88 18 96 28 L114 12 C118 22 118 30 110 40 C118 50 118 58 114 68 L96 52 C88 62 74 72 52 72 C26 72 8 58 8 40 Z" fill="#E9B567" stroke="#5d3b2f" strokeWidth="8" /></svg>
+        <span className="sign-name">{displayShopName(shopName)}</span>
+        <span className="sign-sub">{t.signText}</span>
+      </div>
     </div>
   );
 }
 
-/** 유입 정지 사유 배지: 실제 마감과 특별 대화 대기를 구분 (간판과 겹치지 않게 HUD 아래 좌측) */
-function ServiceStatusBadge({ s }: { s: GameState }) {
-  const closing = s.today.closedEarly || s.clock >= s.dayEndClock;
-  const talk = s.special.status === 'pending' || s.special.status === 'drain' || s.special.status === 'dialogue';
-  let text: string | null = null;
-  if (closing) text = '마감 중 · 남은 손님만 응대';
-  else if (s.special.status === 'dialogue') text = '대화 중 · 영업 잠시 멈춤';
-  else if (talk) text = '대화 요청 · 줄 선 손님만 응대';
-  const events = s.events.map((e) => EVENTS.find((d) => d.kind === e.kind)?.title).filter(Boolean) as string[];
-  if (!text && !events.length) return null;
-  return (
-    <div className="sub-hud">
-      {text && <span className={`chip status-badge ${closing ? 'chip-warn' : 'chip-talk'}`} role="status">{text}</span>}
-      {events.map((t) => (
-        <span key={t} className="chip chip-event small"><Icon name="star" size={16} /> {t}</span>
-      ))}
-    </div>
-  );
-}
-
+/** HUD: 가장자리 칩 (일차·단계 / 시간·돈·조기 마감). 가게 이름은 가운데 간판. */
 function Hud({ s, onCloseEarly }: { s: GameState; onCloseEarly: () => void }) {
   const stageDef = STAGES.find((d) => d.stage === s.stage);
   const remaining = selectors.remainingMs(s);
   return (
-    <div className="hud" style={box(L.hud)}>
-      <span className="chip"><Icon name="calendar" /> {s.day}일차</span>
-      <span className="chip chip-stage">{stageDef?.name ?? `LV.${s.stage}`}</span>
-      <span className="hud-spacer" />
-      <span className={`chip chip-time ${remaining < 15000 ? 'urgent' : ''}`}><Icon name="clock" /> {formatClock(remaining)}</span>
-      <span className="chip"><Icon name="coin" /> {won(s.cash)}</span>
-      <button className="btn btn-small" onClick={onCloseEarly} disabled={!s.acceptingCustomers}>조기 마감</button>
+    <>
+      <div className="hud hud-left">
+        <span className="chip"><Icon name="calendar" /> {s.day}일차</span>
+        <span className="chip chip-stage">{stageDef?.name ?? `LV.${s.stage}`}</span>
+      </div>
+      <div className="hud hud-right">
+        <span className={`chip chip-time ${remaining < 15000 ? 'urgent' : ''}`} aria-label="남은 영업 시간"><Icon name="clock" /> {formatClock(remaining)}</span>
+        <span className="chip" aria-label="보유 자금"><Icon name="coin" /> {won(s.cash)}</span>
+        <button className="btn btn-small" onClick={onCloseEarly} disabled={!s.acceptingCustomers}>조기 마감</button>
+      </div>
+    </>
+  );
+}
+
+/** HUD 아래: 대기 인원, 유입 정지 사유(마감/대화 대기 구분), 이벤트 */
+function SubHud({ s }: { s: GameState }) {
+  const queue = selectors.queueCustomers(s);
+  const closing = s.today.closedEarly || s.clock >= s.dayEndClock;
+  let text: string | null = null;
+  if (closing) text = '마감 중 · 남은 손님만 응대';
+  else if (s.special.status === 'dialogue') text = '대화 중 · 영업 잠시 멈춤';
+  const events = s.events.map((e) => EVENTS.find((d) => d.kind === e.kind)?.title).filter(Boolean) as string[];
+  return (
+    <div className="sub-hud">
+      <span className="chip chip-queue">대기 {queue.length}명</span>
+      {text && <span className={`chip status-badge ${closing ? 'chip-warn' : 'chip-talk'}`} role="status">{text}</span>}
+      {!closing && <SpecialBanner />}
+      {events.map((t) => (
+        <span key={t} className="chip chip-event"><Icon name="star" size={16} /> {t}</span>
+      ))}
     </div>
   );
 }
@@ -190,19 +189,16 @@ function QueueView({ s }: { s: GameState }) {
   const shown = queue.slice(0, Math.max(cap, 1));
   return (
     <div className="queue" style={box(L.queue)} aria-label={`대기 손님 ${queue.length}명`}>
-      <div className="queue-label">대기 {queue.length}명</div>
-      <div className="queue-row">
-        {shown.map((c, i) => {
-          const p = patienceLeft(s, c);
-          return (
-            <div key={c.uid} className="queue-person" style={{ zIndex: 20 - i }}>
-              <SafeImg src={queueImage(c.sprite)} alt={c.kind === 'main' ? mainName(c) : '손님'} className="queue-img" fallback={<PersonFallback color={personColor(c)} />} />
-              <div className={`patience mini ${p < 0.3 ? 'low' : ''}`}><div style={{ width: `${p * 100}%` }} /></div>
-            </div>
-          );
-        })}
-        {queue.length > shown.length && <span className="queue-more">+{queue.length - shown.length}</span>}
-      </div>
+      {shown.map((c, i) => {
+        const p = patienceLeft(s, c);
+        return (
+          <div key={c.uid} className="queue-person" style={{ zIndex: 20 - i }}>
+            <div className={`patience mini ${p < 0.3 ? 'low' : ''}`}><div style={{ width: `${p * 100}%` }} /></div>
+            <SafeImg src={queueImage(c.sprite)} alt={c.kind === 'main' ? mainName(c) : '손님'} className="queue-img" fallback={<PersonFallback color={personColor(c)} />} />
+          </div>
+        );
+      })}
+      {queue.length > shown.length && <span className="queue-more">+{queue.length - shown.length}</span>}
     </div>
   );
 }
@@ -225,7 +221,7 @@ function OrderingView({ s }: { s: GameState }) {
   if (!c) {
     return (
       <div className="ordering empty" style={box(L.ordering)}>
-        <span className="muted-light">
+        <span className="waiting-note">
           {s.today.closedEarly || s.clock >= s.dayEndClock ? '오늘 영업을 마무리하는 중…' : s.special.status !== 'none' ? '이야기를 기다리는 손님이 있어요…' : '손님을 기다리는 중…'}
         </span>
       </div>
@@ -239,12 +235,13 @@ function OrderingView({ s }: { s: GameState }) {
   );
 }
 
+/** 우측 주문 말풍선 (박스 대신 말풍선 모양): 대사, 주문 메모, 포장해서 건네기·대체 추천·거절 */
 function OrderBubble({ s }: { s: GameState }) {
   const c = currentFront(s);
   const [subFor, setSubFor] = useState<RecipeId | null>(null);
+  const style: CSSProperties = { right: L.bubble.right, top: L.bubble.y, width: L.bubble.w, minHeight: L.bubble.h };
   if (!c) return null;
   const leaving = c.status === 'leaving';
-  const inDialogue = s.special.status === 'dialogue';
 
   let speech: string;
   if (leaving) {
@@ -264,7 +261,7 @@ function OrderBubble({ s }: { s: GameState }) {
   const unlocked = selectors.unlockedRecipes(s);
 
   return (
-    <div className="bubble" style={box(L.bubble)}>
+    <div className={`bubble ${leaving ? 'leaving' : ''}`} style={style}>
       <div className="bubble-speech">
         <p className="speech-main">{speech}</p>
         {talk && (
@@ -282,16 +279,17 @@ function OrderBubble({ s }: { s: GameState }) {
               const soldOut = selectors.isSoldOut(s, l.recipeId);
               const have = s.tray.filter((t) => t.recipeId === l.recipeId).length;
               const r = recipeOf(l.recipeId);
+              const ready = have >= l.qty;
               return (
-                <div key={l.recipeId} className={`order-line ${soldOut ? 'soldout' : ''}`}>
+                <div key={l.recipeId} className={`order-line ${soldOut ? 'soldout' : ''} ${ready ? 'ready' : ''}`}>
                   <SafeImg src={menuImage(l.recipeId)} alt={r?.displayName ?? l.recipeId} className="order-img" fallback={<FishFallback color={r?.color} />} />
-                  <div>
+                  <div className="order-text">
                     <strong>{r?.name ?? l.recipeId} ×{l.qty}</strong>
-                    <div className="muted">트레이 {Math.min(have, l.qty)}/{l.qty}</div>
+                    <span className="order-have">{ready ? '준비됨' : `트레이 ${Math.min(have, l.qty)}/${l.qty}`}</span>
                   </div>
                   {soldOut && <span className="badge badge-warn">품절</span>}
                   {soldOut && !c.substitute && (
-                    <button className="btn btn-tiny" disabled={inDialogue} onClick={() => setSubFor(subFor === l.recipeId ? null : l.recipeId)}>대체 추천</button>
+                    <button className="btn btn-tiny" onClick={() => setSubFor(subFor === l.recipeId ? null : l.recipeId)}>대체 추천</button>
                   )}
                 </div>
               );
@@ -324,16 +322,16 @@ function OrderBubble({ s }: { s: GameState }) {
           )}
           <div className="bubble-actions">
             <div className={`patience ${p < 0.3 ? 'low' : ''}`} aria-label="손님 기다림"><div style={{ width: `${p * 100}%` }} /></div>
-            <button className="btn btn-primary" disabled={!serve.ok || inDialogue} onClick={() => gameStore.dispatch({ type: 'SERVE', customerUid: c.uid })}>
+            <button className="btn btn-primary" disabled={!serve.ok} onClick={() => gameStore.dispatch({ type: 'SERVE', customerUid: c.uid })}>
               포장해서 건네기
             </button>
-            <button className="btn btn-ghost" disabled={inDialogue} onClick={() => gameStore.dispatch({ type: 'REFUSE_ORDER', customerUid: c.uid })}>
+            <button className="btn btn-ghost" onClick={() => gameStore.dispatch({ type: 'REFUSE_ORDER', customerUid: c.uid })}>
               거절
             </button>
           </div>
           {!serve.ok && (
             <div className="serve-reason">
-              {serve.reason === 'no_bags' ? '봉투가 부족해 포장할 수 없어요' : '트레이에 주문한 붕어빵이 부족해요'}
+              {serve.reason === 'no_bags' ? '봉투가 부족해 포장할 수 없어요' : '트레이에 주문한 붕어빵이 아직 부족해요'}
             </div>
           )}
         </>
@@ -342,55 +340,70 @@ function OrderBubble({ s }: { s: GameState }) {
   );
 }
 
-function selectIng(ing: IngredientId) {
+function selectRecipe(id: RecipeId) {
   const cur = gameStore.getState().selected;
-  gameStore.dispatch({ type: 'SELECT', ingredient: cur === ing ? null : ing });
+  gameStore.dispatch({ type: 'SELECT', ingredient: cur === id ? null : id });
 }
 
+/** 반죽 단지 장식 + 남은 양 (도구 선택 없음, D026a) */
 function BatterPot({ s }: { s: GameState }) {
-  const selected = s.selected === 'batter';
   const low = selectors.isLowStock(s, 'batter');
   const empty = s.inventoryG.batter <= 0;
   return (
-    <button className={`tool batter ${selected ? 'selected' : ''} ${low ? 'low' : ''}`} style={box(L.batter)} onClick={() => selectIng('batter')} aria-pressed={selected}>
-      <SafeImg src={toolImage('batter_pot')} alt="반죽통" className="tool-img" fallback={<div className="tub-fallback" style={{ ['--c' as string]: '#f2d7a0', ['--fill' as string]: '70%' }} />} />
-      <span className="tool-name">반죽</span>
-      {selected && <span className="tool-stock">{grams(s.inventoryG.batter)}</span>}
-      {selected && <span className="tag tag-sel">선택됨</span>}
-      {empty ? <span className="tag tag-out">없음</span> : low && <span className="tag tag-low">부족</span>}
-    </button>
+    <div className={`batter-pot ${low ? 'low' : ''}`} style={box(L.batter)} aria-label={`반죽 남은 양 ${grams(s.inventoryG.batter)}`}>
+      <SafeImg src={toolImage('batter_pot')} alt="" className="batter-img" fallback={<div className="tub-fallback" style={{ ['--c' as string]: '#f2d7a0', ['--fill' as string]: '70%' }} />} />
+      <span className="bench-label">반죽 {grams(s.inventoryG.batter)}</span>
+      {empty ? <span className="tag tag-out">반죽 없음</span> : low && <span className="tag tag-low">부족</span>}
+    </div>
   );
 }
 
+/** 속재료 통 2줄×5: 10종 전부 같은 자리에. 잠긴 메뉴는 뚜껑 덮인 통 + 자물쇠 + 'LV.n 해금'. */
 function Tubs({ s }: { s: GameState }) {
-  const recipes = selectors.unlockedRecipes(s);
-  const w = Math.min(108, (L.tubs.w - 8 * (recipes.length - 1)) / Math.max(1, recipes.length));
+  const unlockedIds = new Set(selectors.unlockedRecipes(s).map((r) => r.id));
+  // 하판이 끝나 속재료를 기다리는 금형이 있고 아직 속재료를 고르지 않았으면 통들을 살짝 강조
+  const sel = s.selected && s.selected !== 'batter' ? s.selected : null;
+  const waits = !sel && s.pans.some((p, i) => panWaitsFilling(p, selectors.panFill(s, i)));
+  const T = L.tubs;
   return (
-    <div className="tubs" style={box(L.tubs)}>
-      {recipes.map((r) => {
-        const lvl = selectors.stockLevel(s, r.id);
-        const sel = s.selected === r.id;
-        const soldOut = selectors.isSoldOut(s, r.id);
-        const low = selectors.isLowStock(s, r.id);
-        const out = s.inventoryG[r.id] < r.fillingG;
+    <div className={`tubs ${waits ? 'beckon' : ''}`} style={{ left: T.x, top: T.y, width: T.cols * T.cellW + (T.cols - 1) * T.gap, gridTemplateColumns: `repeat(${T.cols}, ${T.cellW}px)`, gridAutoRows: `${T.cellH}px`, gap: T.gap }}>
+      {RECIPE_IDS.map((id) => {
+        const r = RECIPES.find((x) => x.id === id);
+        if (!r) return <div key={id} />;
+        if (!unlockedIds.has(id)) {
+          return (
+            <div key={id} className="tub locked" aria-label={`${r.name} 속재료 잠김, LV.${r.unlockStage} 해금`}>
+              <span className="tub-body" aria-hidden><span className="tub-inner" /></span>
+              <span className="tub-lid" aria-hidden />
+              <span className="tub-lock"><Icon name="lock" size={18} /> LV.{r.unlockStage} 해금</span>
+            </div>
+          );
+        }
+        const lvl = selectors.stockLevel(s, id);
+        const isSel = s.selected === id;
+        const soldOut = selectors.isSoldOut(s, id);
+        const low = selectors.isLowStock(s, id);
+        const out = s.inventoryG[id] < r.fillingG;
         return (
           <button
-            key={r.id}
-            className={`tub ${sel ? 'selected' : ''} ${out ? 'out' : ''}`}
-            style={{ width: w }}
-            onClick={() => selectIng(r.id)}
-            aria-pressed={sel}
-            aria-label={`${r.name} 속재료${soldOut ? ' 품절' : ''}`}
+            key={id}
+            className={`tub ${isSel ? 'selected' : ''} ${out ? 'out' : ''}`}
+            onClick={() => selectRecipe(id)}
+            aria-pressed={isSel}
+            aria-label={`${r.name} 속재료${isSel ? ' 선택됨' : ''}${soldOut ? ' 품절' : ''}`}
           >
-            <SafeImg
-              src={stockImage(r.id, lvl)}
-              alt=""
-              className="tub-img"
-              fallback={<div className="tub-fallback" style={{ ['--c' as string]: r.color, ['--fill' as string]: `${lvl * 20}%` }} />}
-            />
-            <span className="tub-name">{r.name}</span>
-            {sel ? <span className="tub-stock">{grams(s.inventoryG[r.id])}</span> : <span className="tub-stock dim">{selectors.makeableCount(s, r.id)}개분</span>}
-            {sel && <span className="tag tag-sel">선택됨</span>}
+            {/* 재고 단계 이미지(D066). 임시 분리본은 여백/비율이 제각각이라 투명 여백을 잘라 고정 칸에 맞춘다 */}
+            <span className="tub-frame" aria-hidden>
+              <TrimmedImg
+                src={stockImage(id, lvl)}
+                className="tub-img"
+                fallback={<div className="tub-fallback" style={{ ['--c' as string]: r.color, ['--fill' as string]: `${lvl * 20}%` }} />}
+              />
+            </span>
+            <span className="tub-label">
+              <b>{r.name}</b> {isSel ? grams(s.inventoryG[id]) : `${selectors.makeableCount(s, id)}개분`}
+            </span>
+            {isSel && <span className="tag tag-sel">선택됨</span>}
             {soldOut ? <span className="tag tag-out">품절</span> : out ? <span className="tag tag-out">재료 없음</span> : low && <span className="tag tag-low">부족</span>}
           </button>
         );
@@ -399,79 +412,85 @@ function Tubs({ s }: { s: GameState }) {
   );
 }
 
-function Pans({ s }: { s: GameState }) {
+/** 큰 불판 하나에 금형 2줄×4 (최대 8). 현재 단계에서 못 쓰는 칸은 '확장 시 사용'. */
+function Griddle({ s }: { s: GameState }) {
   const max = Math.min(8, STAGES.find((d) => d.stage === s.stage)?.maxPans ?? s.pans.length, s.pans.length);
-  const g = panGrid(max);
+  const G = L.panGrid;
   return (
-    <div className="pans" style={{ ...box(L.pans), gridTemplateColumns: `repeat(${g.cols}, ${g.cellW}px)`, gridAutoRows: `${g.cellH}px` }}>
-      {s.pans.slice(0, max).map((p) => (
-        <Pan key={p.id} id={p.id} />
-      ))}
-    </div>
-  );
-}
-
-/** 금형 수에 따라 셀 크기 조정 (적을수록 크게) */
-function panGrid(n: number) {
-  const cols = n <= 4 ? Math.max(1, n) : n <= 6 ? 3 : PAN_GRID.cols;
-  const rows = Math.ceil(n / cols);
-  const cellW = Math.min(PAN_GRID.maxCellW, Math.floor((L.pans.w - (cols - 1) * PAN_GRID.gap) / cols));
-  const cellH = rows === 1 ? Math.min(L.pans.h - 20, Math.round(cellW * 0.8)) : PAN_GRID.cellH;
-  return { cols, cellW, cellH };
-}
-
-function Tray({ s, sel, setSel }: { s: GameState; sel: string | null; setSel: (v: string | null) => void }) {
-  return (
-    <div className="tray" style={box(L.tray)}>
-      <SafeImg src={toolImage('tray')} alt="" className="tray-bg" fit="cover" fallback={<div className="tray-bg-fallback" />} />
-      <div className="tray-title">트레이 {s.tray.length}개</div>
-      <div className="tray-items">
-        {s.tray.map((t) => (
-          <button key={t.uid} className={`tray-item q-${t.quality} ${sel === t.uid ? 'selected' : ''}`} onClick={() => setSel(sel === t.uid ? null : t.uid)} aria-pressed={sel === t.uid}>
-            <SafeImg src={cookingImage(t.quality)} alt="" className="tray-img" fallback={<FishFallback color={t.quality === 'burnt' ? '#7a4a2a' : t.quality === 'undercooked' ? '#f3e2b8' : '#E9B567'} />} />
-            <span className="tray-name">{recipeName(t.recipeId)}</span>
-            <span className={`tray-q q-${t.quality}`}>{QUALITY_LABEL[t.quality]}</span>
-          </button>
-        ))}
-        {!s.tray.length && <span className="muted tray-empty">구운 붕어빵이 여기에 놓여요</span>}
+    <div className="griddle" style={box(L.griddle)}>
+      <span className="griddle-handle left" aria-hidden />
+      <span className="griddle-handle right" aria-hidden />
+      <div
+        className="pans"
+        style={{
+          inset: `${G.padY}px ${G.padX}px`,
+          gridTemplateColumns: `repeat(${G.cols}, 1fr)`,
+          gridTemplateRows: `repeat(${G.rows}, 1fr)`,
+          gap: G.gap,
+        }}
+      >
+        {Array.from({ length: G.cols * G.rows }, (_, i) => (i < max ? <Pan key={i} id={i} /> : <LockedPan key={i} />))}
       </div>
+      <div className="griddle-fire" aria-hidden />
     </div>
   );
 }
 
-function BinButton({ selItem, onDiscard }: { selItem: { uid: string } | null; onDiscard: () => void }) {
-  const r = L.bin;
+/** 우측 메뉴판(칠판): 오늘 팔 수 있는 메뉴와 가격, 품절 표시 */
+function MenuBoard({ s }: { s: GameState }) {
+  const list = selectors.unlockedRecipes(s);
   return (
-    <button className="tool bin" style={box(r)} onClick={onDiscard} disabled={!selItem} aria-label="선택한 붕어빵 버리기">
-      <SafeImg src={toolImage('bin')} alt="" className="tool-img" fallback={<div className="tub-fallback bin" />} />
-      <span className="tool-name">{selItem ? '선택한 것 버리기' : '폐기통'}</span>
-    </button>
+    <div className="menu-board" style={{ right: L.menuBoard.right, top: L.menuBoard.y, width: L.menuBoard.w, height: L.menuBoard.h }} aria-label="메뉴판">
+      <div className="menu-board-title">메뉴</div>
+      <ul>
+        {list.map((r) => {
+          const out = selectors.isSoldOut(s, r.id);
+          return (
+            <li key={r.id} className={out ? 'out' : ''}>
+              <span>{r.name}</span>
+              <span>{out ? '품절' : won(s.prices[r.id] ?? r.price)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
+/** 우측 트레이: tools/tray.png 위에 완성 붕어빵(cooking/golden.png)이 쌓인다 */
+function Tray({ s }: { s: GameState }) {
+  const MAX_SHOWN = 10;
+  const shown = s.tray.slice(0, MAX_SHOWN);
+  const counts = new Map<RecipeId, number>();
+  s.tray.forEach((t) => counts.set(t.recipeId, (counts.get(t.recipeId) ?? 0) + 1));
+  return (
+    <div className="tray" style={{ right: L.tray.right, top: L.tray.y, width: L.tray.w, height: L.tray.h }} aria-label={`트레이 ${s.tray.length}개`}>
+      <SafeImg src={toolImage('tray')} alt="" className="tray-bg" fallback={<div className="tray-bg-fallback" />} />
+      <div className="tray-items">
+        {shown.map((t, i) => (
+          <div key={t.uid} className={`tray-item q-${t.quality}`} style={{ zIndex: i }} title={`${recipeName(t.recipeId)} (${t.quality})`}>
+            <SafeImg src={cookingImage(t.quality)} alt="" className="tray-img" fallback={<FishFallback color={t.quality === 'burnt' ? '#7a4a2a' : t.quality === 'undercooked' ? '#f3e2b8' : '#E9B567'} />} />
+          </div>
+        ))}
+        {s.tray.length > MAX_SHOWN && <span className="tray-more">+{s.tray.length - MAX_SHOWN}</span>}
+      </div>
+      <span className="bench-label tray-label">
+        트레이 {s.tray.length}개
+        {counts.size > 0 && <small> · {[...counts].map(([id, n]) => `${recipeName(id)} ${n}`).join(' · ')}</small>}
+      </span>
+      {!s.tray.length && <span className="tray-empty">꺼낸 붕어빵이 여기 놓여요</span>}
+    </div>
+  );
+}
+
+/** 좌측 봉투 꽂이 */
 function Bags({ s }: { s: GameState }) {
   const lack = s.bags < CONFIG.bagsPerOrder;
   return (
-    <div className={`tool bags ${lack ? 'low' : ''}`} style={box(L.bags)} aria-label={`봉투 ${s.bags}장`}>
-      <SafeImg src={toolImage('bag_holder')} alt="봉투 꽂이" className="tool-img" fallback={<SafeImg src={bagImage(1)} alt="" className="tool-img" />} />
-      <span className="tool-name">봉투 {s.bags}장</span>
+    <div className={`bags ${lack ? 'low' : ''}`} style={box(L.bags)} aria-label={`봉투 ${s.bags}장`}>
+      <SafeImg src={toolImage('bag_holder')} alt="" className="bags-img" fallback={<SafeImg src={bagImage(1)} alt="" className="bags-img" />} />
+      <span className="bench-label">봉투 {s.bags}장</span>
       {lack && <span className="tag tag-out">봉투 부족</span>}
-    </div>
-  );
-}
-
-function LeftTools({ s }: { s: GameState }) {
-  const sel = s.selected;
-  return (
-    <div className="left-tools" style={box(L.leftTools)}>
-      <div className="sel-card">
-        <span className="muted">선택한 재료</span>
-        <strong>{sel == null ? '없음' : sel === 'batter' ? '반죽' : recipeName(sel)}</strong>
-        {sel != null && <span className="muted">재고 {grams(s.inventoryG[sel])}</span>}
-        {sel != null && (
-          <button className="btn btn-tiny btn-ghost" onClick={() => gameStore.dispatch({ type: 'SELECT', ingredient: null })}>선택 해제</button>
-        )}
-      </div>
     </div>
   );
 }

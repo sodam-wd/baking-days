@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { gameStore, useGame } from '../game';
-import { ConfirmDialog, won } from './common';
+import { ConfirmDialog, displayShopName, won } from './common';
 import { ShopFront } from './ShopFront';
 
 /** 폐업 확인 화면 (phase 'closed'). CONFIRM_CLOSE_SHOP → 타이틀로, 저장 삭제(game 처리) */
@@ -8,14 +8,15 @@ export function ClosedScreen() {
   const day = useGame((s) => s.day);
   const stage = useGame((s) => s.stage);
   const history = useGame((s) => s.history);
+  const shopName = useGame((s) => s.shopName);
   const [confirm, setConfirm] = useState(false);
   const total = history.reduce((a, d) => a + d.revenue, 0);
   const sold = history.reduce((a, d) => a + d.sold, 0);
   return (
     <div className="screen closed-screen">
-      <ShopFront stage={stage} className="closed-bg" />
+      <ShopFront stage={stage} className="closed-bg" name={shopName} />
       <div className="settle-card">
-        <h2>더 이상 가게를 이어가기 어려워요</h2>
+        <h2>{displayShopName(shopName)}, 더 이상 이어가기 어려워요</h2>
         <p>{day}일 동안 하루를 구웠어요. 함께해 준 손님들에게 고마운 마음을 전합니다.</p>
         <table className="settle-table">
           <tbody>

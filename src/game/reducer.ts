@@ -18,7 +18,16 @@ import {
 import { selectors } from './selectors';
 import { tune } from './tuning';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+
+/** 가게 이름 정규화 (D108): trim → 최대 길이 자르기 → 빈 값이면 기본 이름 (모두 CONFIG, 임시값) */
+export function sanitizeShopName(name?: string | null): string {
+  const fallback = CONFIG.defaultShopName ?? '우리 붕어빵';
+  const max = Math.max(1, CONFIG.shopNameMaxLength ?? 10);
+  const t = typeof name === 'string' ? name.trim() : '';
+  const cut = Array.from(t).slice(0, max).join('').trim();
+  return cut || fallback;
+}
 
 /** 계약 보완 요청 중인 퇴장 시각 필드(optional) */
 type Cust = CustomerInstance & { leaveClock?: number | null };
@@ -50,9 +59,10 @@ function freshPans(d: GameState): GameState['pans'] {
   return Array.from({ length: MAX_PANS }, (_, i) => emptyPan(i, Math.floor(rand(d) * 1e9)));
 }
 
-export function createNewGame(seed?: number): GameState {
+export function createNewGame(seed?: number, shopName?: string): GameState {
   const s: GameState = {
     schemaVersion: SCHEMA_VERSION,
+    shopName: sanitizeShopName(shopName),
     day: 1,
     phase: 'management',
     cash: CONFIG.startingCash,
@@ -307,28 +317,50 @@ function resumeAfterDialogue(d: GameState): void {
 }
 
 // ───────────────────────── TICK ─────────────────────────
+function ingLabel(ing: IngredientId): string {
+  return ing === 'batter' ? '반죽' : recipeById(ing).name;
+}
+
+/**
+ * 자동 투입 진행 (D026a). holding != null 인 금형에 pourRate/fillRate 로 실제 g 를 차감하며 채운다.
+ *  - 필요량 도달 시 정확히 필요량으로 clamp 하고 정지. 뚜껑(cover) 완료 시 자동으로 뚜껑 덮고 side1 시작
+ *    (side1StartClock = 이번 TICK 안에서 실제로 다 채운 시각 → 게이지 즉시).
+ *  - 재고가 바닥나면 정지 + notice. 다시 탭하면 재개.
+ */
 function applyHolds(d: GameState, dt: number): void {
+  const tickStart = d.clock - dt;
   for (const pan of d.pans) {
     if (!pan.holding || pan.holdStartClock == null) continue;
+    if (pan.phase !== 'base' && pan.phase !== 'filling' && pan.phase !== 'cover') {
+      pan.holding = null; pan.holdStartClock = null; continue;
+    }
     const ing = pan.holding;
     const need = panNeeds(pan);
     const field = pan.phase === 'base' ? 'baseG' : pan.phase === 'filling' ? 'fillingG' : 'coverG';
     const target = pan.phase === 'base' ? need.base : pan.phase === 'filling' ? need.filling : need.cover;
     const rate = ing === 'batter' ? CONFIG.pourRateGPerSec : CONFIG.fillRateGPerSec;
+    // 이번 TICK 안에서 투입을 시작한 경우(holdStartClock > tickStart) 그 시각부터 계산
+    const from = Math.max(tickStart, pan.holdStartClock);
+    const avail = Math.max(0, d.clock - from);
     const want = Math.max(0, target - pan[field]);
-    const add = Math.min(want, (rate * dt) / 1000, d.inventoryG[ing]);
+    const add = Math.max(0, Math.min(want, (rate * avail) / 1000, d.inventoryG[ing]));
     pan[field] += add;
     d.inventoryG[ing] = Math.max(0, d.inventoryG[ing] - add);
     if (isFull(pan[field], target)) {
       pan[field] = target; // 필요량에서 자동 중단(넘침 없음)
       pan.holding = null;
       pan.holdStartClock = null;
+      if (pan.phase === 'cover') {
+        // 뚜껑 반죽 완료 → 자동으로 뚜껑 덮고 1면 굽기 시작
+        const doneAt = rate > 0 ? Math.min(d.clock, from + (want / rate) * 1000) : d.clock;
+        pan.phase = 'side1';
+        pan.side1StartClock = doneAt;
+      }
     } else if (d.inventoryG[ing] <= EPS) {
       d.inventoryG[ing] = 0;
       pan.holding = null;
       pan.holdStartClock = null;
-      const label = ing === 'batter' ? '반죽' : recipeById(ing).name;
-      notice(d, 'warn', `${label} 재고가 부족해 투입을 멈췄어요`);
+      notice(d, 'warn', `${ingLabel(ing)} 재고가 부족해 투입을 멈췄어요`);
     }
   }
 }
@@ -368,7 +400,7 @@ function tick(s: GameState, dtMs: number): GameState {
     d.special.step = 'intro';
     d.special.chosenId = null;
     d.specialToday += 1;
-    for (const p of d.pans) { p.holding = null; p.holdStartClock = null; }
+    // 자동 투입 중인 금형은 그대로 둔다: 대화 중에는 시계가 멈추므로 투입도 멈추고, 대화 후 이어서 진행된다.
     return d;
   }
   // 도착
@@ -389,81 +421,107 @@ function tick(s: GameState, dtMs: number): GameState {
   return d;
 }
 
-// ───────────────────────── 조리 ─────────────────────────
-function holdStart(s: GameState, panId: number): GameState {
-  if (cookLocked(s) || panId < 0 || panId >= maxPans(s)) return s;
-  const pan0 = s.pans[panId];
-  const sel = s.selected;
-  if (!pan0 || pan0.holding || !sel) return s;
-  const d = draft(s);
+// ───────────────────────── 조리 (D026a / D104: 금형 탭 하나로 진행) ─────────────────────────
+/** 자동 투입 시작/재개. 재고가 없으면 notice 만 남기고 시작하지 않는다. */
+function startPour(d: GameState, panId: number, phase: 'base' | 'filling' | 'cover', ing: IngredientId): GameState {
   const pan = d.pans[panId];
-  const need = panNeeds(pan);
-  let phase: 'base' | 'filling' | 'cover' | null = null;
-
-  if ((pan.phase === 'empty' || pan.phase === 'base') && !isFull(pan.baseG, need.base)) {
-    if (sel === 'batter') phase = 'base';
-    else { notice(d, 'info', '먼저 반죽을 선택해 하판을 채워 주세요'); return d; }
-  } else if ((pan.phase === 'base' || pan.phase === 'filling') && !(pan.phase === 'filling' && isFull(pan.fillingG, need.filling))) {
-    if (!isRecipeId(sel)) { notice(d, 'info', '속재료를 선택해 주세요'); return d; }
-    if (pan.recipeId && pan.recipeId !== sel) { notice(d, 'info', `이 금형에는 ${recipeById(pan.recipeId).name}만 넣을 수 있어요`); return d; }
-    if (!isUnlocked(d, sel)) { notice(d, 'info', '아직 해금되지 않은 메뉴예요'); return d; }
-    pan.recipeId = sel;
-    phase = 'filling';
-  } else if ((pan.phase === 'filling' || pan.phase === 'cover') && !isFull(pan.coverG, need.cover)) {
-    if (sel === 'batter') phase = 'cover';
-    else { notice(d, 'info', '반죽을 선택해 뚜껑을 채워 주세요'); return d; }
-  } else {
-    return s; // 투입할 단계가 아님(굽는 중 등)
-  }
-  if (d.inventoryG[sel] <= EPS) {
-    notice(d, 'warn', `${sel === 'batter' ? '반죽' : recipeById(sel as RecipeId).name} 재고가 없어요`);
+  if (d.inventoryG[ing] <= EPS) {
+    notice(d, 'warn', `${ingLabel(ing)} 재고가 없어요`);
     return d;
   }
   pan.phase = phase;
-  pan.holding = sel;
+  pan.holding = ing;
   pan.holdStartClock = d.clock;
   return d;
 }
 
-/** pointerup / pointercancel / blur 모두 안전(멱등) */
-function holdEnd(s: GameState, panId: number): GameState {
-  const pan = s.pans[panId];
-  if (!pan || (pan.holding == null && pan.holdStartClock == null)) return s;
-  const d = draft(s);
-  d.pans[panId].holding = null;
-  d.pans[panId].holdStartClock = null;
+/** 꺼내기: 두 면 중 나쁜 품질이 golden 이면 트레이, 덜익음/탐이면 자동 폐기(실패 집계) */
+function takeOut(d: GameState, panId: number): GameState {
+  const pan = d.pans[panId];
+  if (pan.side2StartClock == null || !pan.recipeId) return d;
+  const q2 = judge(d.clock - pan.side2StartClock, CONFIG.side2);
+  const quality = worseQuality(pan.side1Quality ?? 'undercooked', q2);
+  if (quality === 'golden') {
+    d.tray.push({ uid: `t${d.day}-${Math.round(d.clock)}-${panId}-${Math.floor(rand(d) * 1e6)}`, recipeId: pan.recipeId, quality });
+  } else {
+    d.today.failed += 1;
+    d.today.discarded += 1;
+    notice(d, 'warn', quality === 'burnt' ? '타서 버렸어요' : '덜 익어서 버렸어요');
+  }
+  resetPan(d, panId);
   return d;
 }
 
+/**
+ * TAP_PAN: 유일한 금형 조작.
+ *  empty → 하판 반죽 자동 투입 / 하판 완료 + 속재료 선택 → 속재료 자동 투입 / 속재료 완료 → 뚜껑 반죽 자동 투입
+ *  (뚜껑 완료 시 TICK 에서 자동으로 side1) / side1 → 뒤집기 / side2 → 꺼내기.
+ *  자동 투입 중 탭은 무시(같은 참조 반환). 재고 부족으로 멈춘 단계는 다시 탭하면 재개.
+ */
 function tapPan(s: GameState, panId: number): GameState {
   if (cookLocked(s) || panId < 0 || panId >= maxPans(s)) return s;
   const pan0 = s.pans[panId];
-  if (!pan0 || pan0.holding) return s;
+  if (!pan0 || pan0.holding) return s; // 자동 투입 중 → 무시(멱등)
   const need = panNeeds(pan0);
-  const d = draft(s);
-  const pan = d.pans[panId];
-  if (pan.phase === 'cover' && isFull(pan.coverG, need.cover)) {
-    pan.phase = 'side1'; // 뚜껑 덮기 → 굽기 시작 즉시 게이지
-    pan.side1StartClock = d.clock;
-    return d;
+
+  switch (pan0.phase) {
+    case 'empty':
+      return startPour(draft(s), panId, 'base', 'batter');
+    case 'base': {
+      if (!isFull(pan0.baseG, need.base)) return startPour(draft(s), panId, 'base', 'batter'); // 재개
+      const sel = s.selected;
+      const d = draft(s);
+      if (!isRecipeId(sel) || !isUnlocked(d, sel)) {
+        notice(d, 'info', '속재료를 먼저 골라 주세요');
+        return d;
+      }
+      const r = recipeById(sel);
+      if (d.inventoryG[sel] + EPS < r.fillingG) {
+        notice(d, 'warn', `${r.name} 속재료가 부족해요 (품절)`);
+        return d;
+      }
+      d.pans[panId].recipeId = sel;
+      return startPour(d, panId, 'filling', sel);
+    }
+    case 'filling': {
+      if (!pan0.recipeId) return s;
+      if (!isFull(pan0.fillingG, need.filling)) return startPour(draft(s), panId, 'filling', pan0.recipeId); // 재개
+      return startPour(draft(s), panId, 'cover', 'batter');
+    }
+    case 'cover': {
+      if (!isFull(pan0.coverG, need.cover)) return startPour(draft(s), panId, 'cover', 'batter'); // 재개
+      // 정상 흐름에서는 TICK 이 자동 전환하지만 안전하게 처리
+      const d = draft(s);
+      d.pans[panId].phase = 'side1';
+      d.pans[panId].side1StartClock = d.clock;
+      return d;
+    }
+    case 'side1': {
+      if (pan0.side1StartClock == null) return s;
+      const d = draft(s);
+      const pan = d.pans[panId];
+      pan.side1Quality = judge(d.clock - (pan.side1StartClock ?? d.clock), CONFIG.side1);
+      pan.phase = 'side2'; // 뒤집기 (flip 연출은 UI가 side2StartClock 기준으로 처리)
+      pan.side2StartClock = d.clock;
+      return d;
+    }
+    case 'flip':
+    case 'side2':
+      return takeOut(draft(s), panId);
+    default:
+      return s;
   }
-  if (pan.phase === 'side1' && pan.side1StartClock != null) {
-    pan.side1Quality = judge(d.clock - pan.side1StartClock, CONFIG.side1);
-    pan.phase = 'side2'; // 뒤집기 (flip 연출은 UI가 side2StartClock 기준으로 처리)
-    pan.side2StartClock = d.clock;
-    return d;
-  }
-  if ((pan.phase === 'side2' || pan.phase === 'flip') && pan.side2StartClock != null && pan.recipeId) {
-    const q2 = judge(d.clock - pan.side2StartClock, CONFIG.side2);
-    const quality = worseQuality(pan.side1Quality ?? 'undercooked', q2);
-    d.tray.push({ uid: `t${d.day}-${Math.round(d.clock)}-${panId}-${Math.floor(rand(d) * 1e6)}`, recipeId: pan.recipeId, quality });
-    resetPan(d, panId);
-    return d;
-  }
-  if (pan.phase === 'empty' || pan.phase === 'base' || pan.phase === 'filling' || pan.phase === 'cover') {
-    notice(d, 'info', '필요한 양을 다 채워야 다음 단계로 갈 수 있어요');
-    return d;
-  }
+}
+
+/** 호환용(UI 미사용): 투입 단계에서는 TAP_PAN 과 같다. */
+function holdStart(s: GameState, panId: number): GameState {
+  const p = s.pans[panId];
+  if (!p || (p.phase !== 'empty' && p.phase !== 'base' && p.phase !== 'filling' && p.phase !== 'cover')) return s;
+  return tapPan(s, panId);
+}
+
+/** 호환용(UI 미사용): 자동 투입은 손을 떼도 멈추지 않으므로 아무것도 하지 않는다. */
+function holdEnd(s: GameState, _panId: number): GameState {
   return s;
 }
 
@@ -674,6 +732,7 @@ export function normalizeLoaded(input: GameState): GameState {
     flags: { ...input.flags },
     special: { ...base.special, ...input.special },
     today: { ...base.today, ...input.today },
+    shopName: sanitizeShopName(input.shopName),
     schemaVersion: SCHEMA_VERSION,
   };
   if (!Array.isArray(s.pans) || s.pans.length !== MAX_PANS) s.pans = base.pans;
@@ -702,7 +761,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
     case 'NEW_GAME': {
       const seedSrc = draft(state);
       const seed = Math.floor(rand(seedSrc) * 0x7fffffff);
-      return createNewGame(seed);
+      return createNewGame(seed, action.shopName);
     }
     case 'LOAD_STATE': return normalizeLoaded(action.state);
     case 'TICK': return tick(state, action.dtMs);

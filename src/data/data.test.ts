@@ -92,10 +92,37 @@ describe('상점/설정', () => {
     expect(makeable).toBeGreaterThanOrEqual(10);
     expect(Math.floor(CONFIG.startingInventoryG.batter / 60)).toBeGreaterThanOrEqual(10);
     expect(CONFIG.startingBags).toBeGreaterThanOrEqual(10);
-    // 하판 반죽은 1~2초 길게 누르면 참
-    const baseSec = (RECIPES[0].batterG * CONFIG.batterBaseRatio) / CONFIG.pourRateGPerSec;
-    expect(baseSec).toBeGreaterThanOrEqual(1);
-    expect(baseSec).toBeLessThanOrEqual(2);
+  });
+  it('자동 투입(D026a) 연출 시간: 하판 약 1초, 속 약 1초, 뚜껑 약 0.8초 이내', () => {
+    for (const r of RECIPES) {
+      const baseSec = (r.batterG * CONFIG.batterBaseRatio) / CONFIG.pourRateGPerSec;
+      const lidSec = (r.batterG * (1 - CONFIG.batterBaseRatio)) / CONFIG.pourRateGPerSec;
+      const fillSec = r.fillingG / CONFIG.fillRateGPerSec;
+      expect(baseSec, r.id).toBeGreaterThanOrEqual(0.7);
+      expect(baseSec, r.id).toBeLessThanOrEqual(1.3);
+      expect(fillSec, r.id).toBeGreaterThanOrEqual(0.5);
+      expect(fillSec, r.id).toBeLessThanOrEqual(1.3);
+      expect(lidSec, r.id).toBeGreaterThanOrEqual(0.4);
+      expect(lidSec, r.id).toBeLessThanOrEqual(0.9);
+    }
+  });
+  it('시간 완화(R3): 영업 약 5분, 넓은 적당 구간, 넉넉한 대기 시간', () => {
+    expect(CONFIG.dayLengthMs).toBeGreaterThanOrEqual(240000);
+    expect(CONFIG.dayLengthMs).toBeLessThanOrEqual(360000);
+    for (const w of [CONFIG.side1, CONFIG.side2]) {
+      expect(w.greenStartMs).toBeGreaterThanOrEqual(2000); // 덜익음 구간 유지
+      expect(w.greenEndMs - w.greenStartMs).toBeGreaterThanOrEqual(5000);
+    }
+    for (const p of [...MAIN_CUSTOMERS, ...GENERAL_CUSTOMERS].map((c) => c.patienceMs)) {
+      expect(p).toBeGreaterThanOrEqual(40000);
+      expect(p).toBeLessThan(CONFIG.dayLengthMs);
+    }
+  });
+  it('기본 가게 이름(D108, 임시)', () => {
+    expect(CONFIG.shopNameMaxLength).toBe(10);
+    expect(CONFIG.defaultShopName).toBeTruthy();
+    expect(CONFIG.defaultShopName!.trim().length).toBeGreaterThan(0);
+    expect([...CONFIG.defaultShopName!].length).toBeLessThanOrEqual(CONFIG.shopNameMaxLength!);
   });
 });
 

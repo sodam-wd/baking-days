@@ -4,6 +4,7 @@
  */
 import type { Stage } from '../contracts/types';
 import { FISH_PATH } from './SafeImg';
+import { CONFIG } from '../data';
 
 const INK = '#5d3b2f';
 
@@ -21,6 +22,30 @@ function Awning({ x, y, w, h, colors, stripes }: { x: number; y: number; w: numb
       <path d={`M${x} ${y + h} ${scallop} L${x + w} ${y + h} Z`} fill={colors[0]} opacity="0.95" />
       <path d={`M${x} ${y + h} ${scallop}`} fill="none" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
       <rect x={x} y={y} width={w} height={h} fill="none" stroke={INK} strokeWidth="3" rx="3" />
+    </g>
+  );
+}
+
+/** 가게 이름 간판 (D108). 긴 이름은 폭에 맞춰 글자 간격/폭을 줄인다. */
+function NamePlate({ cx, cy, name, maxW, dark, size = 15 }: { cx: number; cy: number; name: string; maxW: number; dark?: boolean; size?: number }) {
+  const est = Array.from(name).length * size * 0.95 + 20;
+  const w = Math.min(maxW, Math.max(70, est));
+  const fit = est > maxW;
+  const h = size + 11;
+  return (
+    <g>
+      <rect x={cx - w / 2} y={cy - h / 2} width={w} height={h} rx="5" fill={dark ? '#6b4433' : '#FFF3DF'} stroke={INK} strokeWidth="2.5" />
+      <text
+        x={cx}
+        y={cy + size * 0.36}
+        textAnchor="middle"
+        fontSize={size}
+        fontWeight="800"
+        fill={dark ? '#ffe9bf' : INK}
+        {...(fit ? { textLength: w - 16, lengthAdjust: 'spacingAndGlyphs' } : {})}
+      >
+        {name}
+      </text>
     </g>
   );
 }
@@ -158,7 +183,7 @@ function Sky() {
   );
 }
 
-function Lv1() {
+function Lv1({ name }: { name: string }) {
   return (
     <g>
       <line x1="200" y1="190" x2="200" y2="300" stroke={INK} strokeWidth="5" />
@@ -169,14 +194,13 @@ function Lv1() {
       <line x1="195" y1="330" x2="405" y2="330" stroke={INK} strokeWidth="1.5" opacity="0.5" />
       <circle cx="225" cy="368" r="14" fill="#6f625c" stroke={INK} strokeWidth="3" />
       <circle cx="375" cy="368" r="14" fill="#6f625c" stroke={INK} strokeWidth="3" />
-      <rect x="262" y="308" width="76" height="24" rx="4" fill="#FFF3DF" stroke={INK} strokeWidth="2" />
-      <text x="300" y="325" textAnchor="middle" fontSize="14" fontWeight="800" fill={INK}>붕어빵</text>
+      <NamePlate cx={300} cy={320} name={name} maxW={196} size={14} />
       <Lantern x={208} y={212} />
     </g>
   );
 }
 
-function Lv2() {
+function Lv2({ name }: { name: string }) {
   return (
     <g>
       <line x1="150" y1="200" x2="150" y2="370" stroke={INK} strokeWidth="6" />
@@ -191,19 +215,20 @@ function Lv2() {
       <rect x="152" y="240" width="40" height="125" fill="#cfe3ef" opacity="0.45" stroke={INK} strokeWidth="1.5" />
       <rect x="408" y="240" width="40" height="125" fill="#cfe3ef" opacity="0.45" stroke={INK} strokeWidth="1.5" />
       <rect x="160" y="318" width="280" height="50" fill="#a8744c" stroke={INK} strokeWidth="3" rx="3" />
-      <text x="300" y="350" textAnchor="middle" fontSize="16" fontWeight="800" fill="#FFF3DF">포장마차 붕어빵</text>
+      <NamePlate cx={300} cy={343} name={name} maxW={262} dark size={16} />
       <Lantern x={170} y={232} />
       <Lantern x={430} y={232} />
     </g>
   );
 }
 
-function Lv3() {
+function Lv3({ name }: { name: string }) {
   return (
     <g>
       <rect x="150" y="140" width="300" height="236" fill="#c99872" stroke={INK} strokeWidth="3" />
       <Roof x={150} y={96} w={300} h={48} color="#5b4a48" />
       <FishSign cx={300} cy={80} s={0.55} />
+      <NamePlate cx={300} cy={157} name={name} maxW={270} />
       <Awning x={150} y={170} w={300} h={30} colors={['#c9573f', '#F7E3C3']} stripes={10} />
       <Interior x={166} y={214} w={190} h={150} rich={2} />
       <Door x={372} y={240} w={62} h={134} />
@@ -212,12 +237,13 @@ function Lv3() {
   );
 }
 
-function Lv4() {
+function Lv4({ name }: { name: string }) {
   return (
     <g>
       <rect x="110" y="130" width="380" height="246" fill="#d2a27a" stroke={INK} strokeWidth="3" />
       <Roof x={110} y={84} w={380} h={50} color="#5e4a46" />
       <FishSign cx={300} cy={64} s={0.75} />
+      <NamePlate cx={300} cy={147} name={name} maxW={340} dark size={16} />
       <Awning x={110} y={160} w={380} h={32} colors={['#e0894a', '#FFF3DF']} stripes={12} />
       <StringLights x1={110} x2={490} y={198} />
       <Window x={124} y={222} w={70} h={80} />
@@ -230,7 +256,7 @@ function Lv4() {
   );
 }
 
-function Lv5() {
+function Lv5({ name }: { name: string }) {
   return (
     <g>
       <rect x="80" y="150" width="440" height="226" fill="#ddb086" stroke={INK} strokeWidth="3" />
@@ -239,6 +265,7 @@ function Lv5() {
       <Window x={410} y={100} w={60} h={46} />
       <Roof x={110} y={50} w={380} h={40} color="#5a4643" />
       <FishSign cx={300} cy={112} s={0.95} gold />
+      <NamePlate cx={300} cy={160} name={name} maxW={210} dark size={15} />
       <Awning x={80} y={168} w={440} h={34} colors={['#E9B567', '#FFF3DF']} stripes={14} />
       <StringLights x1={80} x2={520} y={208} />
       <Window x={94} y={232} w={76} h={84} />
@@ -253,7 +280,8 @@ function Lv5() {
   );
 }
 
-export function ShopFront({ stage, className }: { stage: Stage; className?: string }) {
+export function ShopFront({ stage, className, name }: { stage: Stage; className?: string; name?: string }) {
+  const shopName = (name ?? '').trim() || CONFIG.defaultShopName || '우리 붕어빵';
   const Body = [Lv1, Lv2, Lv3, Lv4, Lv5][stage - 1] ?? Lv1;
   return (
     <svg viewBox="0 0 600 420" preserveAspectRatio="xMidYMid slice" className={className} role="img" aria-label={`가게 외관 ${stage}단계`}>
@@ -269,7 +297,7 @@ export function ShopFront({ stage, className }: { stage: Stage; className?: stri
         </radialGradient>
       </defs>
       <Sky />
-      <Body />
+      <Body name={shopName} />
     </svg>
   );
 }

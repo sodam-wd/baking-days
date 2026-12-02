@@ -5,7 +5,7 @@ import { RECIPES, SHOP_ITEMS, STAGES } from '../data';
 import { stockImage, toolImage, bagImage, menuImage } from '../assets/manifest';
 import { SafeImg, FishFallback } from './SafeImg';
 import { ShopFront } from './ShopFront';
-import { Icon, grams, won } from './common';
+import { Icon, displayShopName, grams, won } from './common';
 
 type Tab = 'buy' | 'price' | 'expand' | 'history';
 
@@ -20,6 +20,7 @@ export function ManagementScreen() {
   const day = useGame((s) => s.day);
   const cash = useGame((s) => s.cash);
   const stage = useGame((s) => s.stage);
+  const shopName = useGame((s) => s.shopName);
   const bankrupt = useGame((s) => selectors.isBankrupt(s));
   const [tab, setTab] = useState<Tab>('buy');
   const [dismissBankrupt, setDismissBankrupt] = useState(false);
@@ -29,12 +30,13 @@ export function ManagementScreen() {
     <div className="screen management-screen">
       <div className="mgmt-left">
         <div className="mgmt-header">
+          <span className="chip chip-shop">{displayShopName(shopName)}</span>
           <span className="chip"><Icon name="calendar" /> {day}일차</span>
           <span className="chip"><Icon name="coin" /> {won(cash)}</span>
           <span className="chip chip-stage">{stageDef?.name ?? `LV.${stage}`}</span>
         </div>
         <div className="mgmt-shop">
-          <ShopFront stage={stage} className="shopfront" />
+          <ShopFront stage={stage} className="shopfront" name={shopName} />
           <div className="stage-steps" aria-label="성장 단계">
             {STAGES.map((d) => (
               <span key={d.stage} className={`stage-dot ${d.stage <= stage ? 'on' : ''}`} title={d.name}>
@@ -220,7 +222,7 @@ function ExpandTab() {
         const isNext = d.stage === s.stage + 1;
         return (
           <div key={d.stage} className={`expand-row ${isCurrent ? 'current' : ''} ${d.stage < s.stage ? 'done' : ''}`}>
-            <ShopFront stage={d.stage} className="expand-thumb" />
+            <ShopFront stage={d.stage} className="expand-thumb" name={s.shopName} />
             <div className="expand-info">
               <strong>{d.name}</strong>
               <div className="muted">

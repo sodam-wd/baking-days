@@ -18,27 +18,31 @@ function quietService(seed = 7, patch: Partial<GameState> = {}): GameState {
   s = { ...s, acceptingCustomers: false, visitorsRemaining: 0, notices: [], ...patch };
   return s;
 }
-function hold(s: GameState, panId: number, ms: number): GameState {
-  s = reduce(s, { type: 'HOLD_START', panId });
-  s = tickFor(s, ms);
-  return reduce(s, { type: 'HOLD_END', panId });
+function tickUntil(s: GameState, pred: (s: GameState) => boolean, step = 10, maxMs = 120000): GameState {
+  let t = 0;
+  while (!pred(s) && t < maxMs) { s = reduce(s, { type: 'TICK', dtMs: step }); t += step; }
+  return s;
 }
-/** 반죽·속·뚜껑까지 채우기 */
+const tap = (s: GameState, panId: number) => reduce(s, { type: 'TAP_PAN', panId });
+const pouring = (panId: number) => (s: GameState) => s.pans[panId].holding == null;
+/** 탭 3번(하판→속→뚜껑)으로 채우기. 뚜껑 완료 시 자동 side1 시작 직후 상태를 돌려준다. */
 function fillPan(s: GameState, panId: number, recipe: RecipeId): GameState {
-  s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-  s = hold(s, panId, 5000);
   s = reduce(s, { type: 'SELECT', ingredient: recipe });
-  s = hold(s, panId, 5000);
-  s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-  return hold(s, panId, 5000);
+  s = tickUntil(tap(s, panId), pouring(panId));
+  s = tickUntil(tap(s, panId), pouring(panId));
+  return tickUntil(tap(s, panId), (x) => x.pans[panId].phase === 'side1');
+}
+/** side1 경과 ms 를 side1StartClock 기준으로 정확히 맞춘다 */
+function bakeFor(s: GameState, panId: number, ms: number, startKey: 'side1StartClock' | 'side2StartClock'): GameState {
+  const start = s.pans[panId][startKey]!;
+  return tickFor(s, Math.max(0, ms - (s.clock - start)));
 }
 function bake(s: GameState, panId: number, recipe: RecipeId, side1Ms: number, side2Ms: number): GameState {
   s = fillPan(s, panId, recipe);
-  s = reduce(s, { type: 'TAP_PAN', panId });
-  s = tickFor(s, side1Ms);
-  s = reduce(s, { type: 'TAP_PAN', panId });
-  s = tickFor(s, side2Ms);
-  return reduce(s, { type: 'TAP_PAN', panId });
+  s = bakeFor(s, panId, side1Ms, 'side1StartClock');
+  s = tap(s, panId); // 뒤집기
+  s = bakeFor(s, panId, side2Ms, 'side2StartClock');
+  return tap(s, panId); // 꺼내기
 }
 function customer(uid: string, recipeId: RecipeId, qty: number, patch: Partial<CustomerInstance> = {}): CustomerInstance {
   return {
@@ -81,108 +85,211 @@ describe('흐름', () => {
   });
 });
 
-describe('조리', () => {
-  it('필요량 충족 전 다음 단계 불가 + 필요량에서 자동 중단(clamp)', () => {
+describe('조리 (D026a/D104 탭 자동 투입)', () => {
+  it('빈 금형 탭 → 하판 자동 투입, 필요량 clamp, 진행 중 탭 무시, 속→뚜껑 → 자동 side1', () => {
     let s = quietService();
     const need = panNeeds(s.pans[0]);
     const inv0 = s.inventoryG.batter;
-    s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-    s = hold(s, 0, 500);
+    s = tap(s, 0); // selected 없어도 반죽
     expect(s.pans[0].phase).toBe('base');
-    expect(s.pans[0].baseG).toBeCloseTo(CONFIG.pourRateGPerSec * 0.5, 5);
+    expect(s.pans[0].holding).toBe('batter');
+    expect(s.pans[0].holdStartClock).toBe(s.clock);
+    const partialMs = Math.min(100, (need.base / CONFIG.pourRateGPerSec) * 1000 / 2);
+    s = tickFor(s, partialMs);
+    expect(s.pans[0].baseG).toBeCloseTo(CONFIG.pourRateGPerSec * partialMs / 1000, 5);
     expect(s.pans[0].baseG).toBeLessThan(need.base);
-    s = reduce(s, { type: 'TAP_PAN', panId: 0 });
-    expect(s.pans[0].phase).toBe('base');
-    // 속재료 선택해도 하판 미충족이면 투입 불가
-    s = reduce(s, { type: 'SELECT', ingredient: R1 });
-    s = reduce(s, { type: 'HOLD_START', panId: 0 });
-    expect(s.pans[0].holding).toBeNull();
-    s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-    s = hold(s, 0, 10000);
+    expect(s.inventoryG.batter).toBeCloseTo(inv0 - s.pans[0].baseG, 5);
+    expect(tap(s, 0)).toBe(s); // 자동 투입 중 탭 무시(멱등)
+    s = tickUntil(s, pouring(0));
     expect(s.pans[0].baseG).toBe(need.base);
     expect(s.inventoryG.batter).toBeCloseTo(inv0 - need.base, 5);
+    s = tickFor(s, 2000); // 더 기다려도 넘치지 않음
+    expect(s.pans[0].baseG).toBe(need.base);
+    // 속재료 미선택 탭 → 안내 후 무시
+    s = tap(s, 0);
+    expect(s.pans[0].phase).toBe('base');
+    expect(s.pans[0].holding).toBeNull();
+    expect(s.notices.at(-1)!.text).toContain('속재료');
+    // 속재료 선택 후 탭 → 속재료 자동 투입
     s = reduce(s, { type: 'SELECT', ingredient: R1 });
-    s = hold(s, 0, 10000);
-    const n2 = panNeeds(s.pans[0]);
+    const f0 = s.inventoryG[R1];
+    s = tap(s, 0);
+    expect(s.pans[0].phase).toBe('filling');
     expect(s.pans[0].recipeId).toBe(R1);
+    expect(s.pans[0].holding).toBe(R1);
+    expect(tap(s, 0)).toBe(s);
+    s = tickUntil(s, pouring(0));
+    const n2 = panNeeds(s.pans[0]);
     expect(s.pans[0].fillingG).toBe(n2.filling);
-    s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-    s = hold(s, 0, 10000);
+    expect(s.inventoryG[R1]).toBeCloseTo(f0 - n2.filling, 5);
+    // 탭 → 뚜껑 반죽 자동 투입 → 필요량 도달 시 자동으로 side1
+    s = tap(s, 0);
+    expect(s.pans[0].phase).toBe('cover');
+    expect(s.pans[0].holding).toBe('batter');
+    s = tickUntil(s, (x) => x.pans[0].phase === 'side1');
     expect(s.pans[0].coverG).toBe(n2.cover);
+    expect(s.pans[0].holding).toBeNull();
+    expect(s.pans[0].side1StartClock).not.toBeNull();
+    expect(s.clock - s.pans[0].side1StartClock!).toBeLessThanOrEqual(10);
+    expect(selectors.panBake(s, 0)!.progress).toBeLessThan(0.01);
     expect(s.inventoryG.batter).toBeCloseTo(inv0 - n2.base - n2.cover, 5);
-    s = reduce(s, { type: 'TAP_PAN', panId: 0 });
-    expect(s.pans[0].phase).toBe('side1');
-    expect(selectors.panBake(s, 0)!.progress).toBe(0);
+    expect(s.selected).toBe(R1); // 선택 유지
   });
 
-  it('HOLD_END 멱등 (pointerup/cancel/blur 중복)', () => {
+  it('panFill: 각 단계 필요량 대비 0~1', () => {
     let s = quietService();
-    s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-    s = reduce(s, { type: 'HOLD_START', panId: 0 });
-    s = reduce(s, { type: 'HOLD_END', panId: 0 });
-    expect(reduce(s, { type: 'HOLD_END', panId: 0 })).toBe(s);
-    expect(reduce(s, { type: 'HOLD_END', panId: 5 })).toBe(s);
+    expect(selectors.panFill(s, 0)).toEqual({ base: 0, filling: 0, cover: 0 });
+    s = reduce(s, { type: 'SELECT', ingredient: R1 });
+    s = tickUntil(tap(s, 0), pouring(0));
+    expect(selectors.panFill(s, 0).base).toBe(1);
+    s = tickUntil(tap(s, 0), pouring(0));
+    s = tickUntil(tap(s, 0), (x) => x.pans[0].phase === 'side1');
+    expect(selectors.panFill(s, 0)).toEqual({ base: 1, filling: 1, cover: 1 });
   });
 
-  it('양면 타이밍 판정: 초록 전 덜익음 / 초록 정상 / 초록 후 탐, 나쁜 쪽 채택', () => {
-    let s = quietService(2, { inventoryG: { ...createNewGame().inventoryG, batter: 10000, [R1]: 10000 } as GameState['inventoryG'] });
-    s = bake(s, 0, R1, golden1, golden2);
-    expect(s.tray.at(-1)!.quality).toBe('golden');
-    s = bake(s, 0, R1, golden1, CONFIG.side2.greenStartMs / 2);
-    expect(s.tray.at(-1)!.quality).toBe('undercooked');
-    s = bake(s, 0, R1, CONFIG.side1.greenEndMs + 1000, golden2);
-    expect(s.tray.at(-1)!.quality).toBe('burnt');
-    s = bake(s, 0, R1, CONFIG.side1.greenStartMs / 2, CONFIG.side2.greenEndMs + 1000);
-    expect(s.tray.at(-1)!.quality).toBe('burnt');
-    expect(s.pans[0].phase).toBe('empty');
-    expect(s.tray).toHaveLength(4);
-  });
-
-  it('금형 8개 독립 타이머, 단계 금형 수 제한', () => {
-    let s = quietService(4, { stage: 5, inventoryG: { ...createNewGame().inventoryG, batter: 100000, [R1]: 100000 } as GameState['inventoryG'] });
-    for (let i = 0; i < 8; i++) {
-      s = fillPan(s, i, R1);
-      s = reduce(s, { type: 'TAP_PAN', panId: i });
-      s = tickFor(s, 1000);
-    }
-    const starts = s.pans.map((p) => p.side1StartClock!);
-    expect(new Set(starts).size).toBe(8);
-    expect(s.pans.every((p) => p.phase === 'side1')).toBe(true);
-    // pan 7 은 방금 시작 → 덜익음, pan 0 은 오래됨
-    const q = s.pans.map((_, i) => selectors.panBake(s, i)!.quality);
-    expect(q[7]).toBe('undercooked');
-    expect(selectors.panBake(s, 0)!.progress).toBeGreaterThan(selectors.panBake(s, 7)!.progress);
-    // stage 1: 금형 수 밖 금형은 조작 불가
-    const s1 = quietService();
-    const max1 = STAGES[0].maxPans;
-    const t = reduce(reduce(s1, { type: 'SELECT', ingredient: 'batter' }), { type: 'HOLD_START', panId: max1 });
-    expect(t.pans[max1].holding).toBeNull();
-  });
-
-  it('재고 부족 시 투입 중단 + 알림, 다음 단계 불가', () => {
+  it('재고 부족 시 투입 정지 + 알림, 다시 탭하면 재개', () => {
     let s = quietService(5);
+    const need = panNeeds(s.pans[0]);
     s = { ...s, inventoryG: { ...s.inventoryG, batter: 10 } };
-    s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-    s = reduce(s, { type: 'HOLD_START', panId: 0 });
+    s = tap(s, 0);
     s = tickFor(s, 3000);
     expect(s.pans[0].baseG).toBeCloseTo(10, 5);
     expect(s.pans[0].holding).toBeNull();
     expect(s.inventoryG.batter).toBe(0);
     expect(s.notices.some((n) => n.text.includes('부족'))).toBe(true);
-    s = reduce(s, { type: 'TAP_PAN', panId: 0 });
+    // 재고 없음 → 탭해도 시작 안 함, 다음 단계 불가
+    s = reduce(s, { type: 'SELECT', ingredient: R1 });
+    s = tap(s, 0);
     expect(s.pans[0].phase).toBe('base');
+    expect(s.pans[0].holding).toBeNull();
+    expect(s.notices.at(-1)!.text).toContain('재고가 없어요');
+    // 재고가 생기면 다시 탭 → 재개, 필요량에서 정지
+    s = { ...s, inventoryG: { ...s.inventoryG, batter: 1000 } };
+    s = tap(s, 0);
+    expect(s.pans[0].holding).toBe('batter');
+    s = tickUntil(s, pouring(0));
+    expect(s.pans[0].baseG).toBe(need.base);
+    expect(s.inventoryG.batter).toBeCloseTo(1000 - (need.base - 10), 5);
   });
 
-  it('DISCARD_PAN: 재료 복구 없음, 폐기/실패 집계', () => {
+  it('속재료 품절이면 투입 시작 안 함', () => {
+    let s = quietService(5);
+    s = tickUntil(tap(s, 0), pouring(0));
+    s = { ...s, inventoryG: { ...s.inventoryG, [R1]: 0 } };
+    s = reduce(s, { type: 'SELECT', ingredient: R1 });
+    s = tap(s, 0);
+    expect(s.pans[0].phase).toBe('base');
+    expect(s.pans[0].recipeId).toBeNull();
+    expect(s.notices.at(-1)!.text).toContain('부족');
+  });
+
+  it('탭 뒤집기/꺼내기: golden → 트레이, 덜익음/탐 → 자동 폐기(실패 집계 + 알림)', () => {
+    let s = quietService(2, { inventoryG: { ...createNewGame().inventoryG, batter: 10000, [R1]: 10000 } as GameState['inventoryG'] });
+    s = fillPan(s, 0, R1);
+    s = bakeFor(s, 0, golden1, 'side1StartClock');
+    s = tap(s, 0);
+    expect(s.pans[0].phase).toBe('side2');
+    expect(s.pans[0].side1Quality).toBe('golden');
+    expect(selectors.panBake(s, 0)!.progress).toBe(0);
+    s = bakeFor(s, 0, golden2, 'side2StartClock');
+    s = tap(s, 0);
+    expect(s.tray).toHaveLength(1);
+    expect(s.tray[0].quality).toBe('golden');
+    expect(s.pans[0].phase).toBe('empty');
+    expect(s.today.failed).toBe(0);
+
+    s = bake(s, 0, R1, golden1, CONFIG.side2.greenStartMs / 2);
+    expect(s.tray).toHaveLength(1);
+    expect(s.today.failed).toBe(1);
+    expect(s.today.discarded).toBe(1);
+    expect(s.notices.at(-1)!.text).toBe('덜 익어서 버렸어요');
+    expect(s.pans[0].phase).toBe('empty');
+
+    s = bake(s, 0, R1, CONFIG.side1.greenEndMs + 1000, golden2);
+    expect(s.notices.at(-1)!.text).toBe('타서 버렸어요');
+    // 탐 + 덜익음 → 나쁜 쪽(탐)
+    s = bake(s, 0, R1, CONFIG.side1.greenStartMs / 2, CONFIG.side2.greenEndMs + 1000);
+    expect(s.notices.at(-1)!.text).toBe('타서 버렸어요');
+    expect(s.tray).toHaveLength(1);
+    expect(s.today.failed).toBe(3);
+    expect(s.today.discarded).toBe(3);
+  });
+
+  it('금형 8개 독립 타이머/투입, 단계 금형 수 제한', () => {
+    let s = quietService(4, { stage: 5, inventoryG: { ...createNewGame().inventoryG, batter: 100000, [R1]: 100000 } as GameState['inventoryG'] });
+    // 여러 금형 동시 자동 투입
+    s = tap(tap(s, 0), 1);
+    expect(s.pans[0].holding).toBe('batter');
+    expect(s.pans[1].holding).toBe('batter');
+    expect(s.pans[2].holding).toBeNull();
+    s = tickUntil(s, (x) => !x.pans[0].holding && !x.pans[1].holding);
+    expect(s.pans[0].baseG).toBe(s.pans[1].baseG);
+    s = quietService(4, { stage: 5, inventoryG: { ...createNewGame().inventoryG, batter: 100000, [R1]: 100000 } as GameState['inventoryG'] });
+    for (let i = 0; i < 8; i++) {
+      s = fillPan(s, i, R1);
+      s = tickFor(s, 1000);
+    }
+    const starts = s.pans.map((p) => p.side1StartClock!);
+    expect(new Set(starts).size).toBe(8);
+    expect(s.pans.every((p) => p.phase === 'side1')).toBe(true);
+    expect(selectors.panBake(s, 7)!.quality).toBe('undercooked');
+    expect(selectors.panBake(s, 0)!.progress).toBeGreaterThan(selectors.panBake(s, 7)!.progress);
+    // 금형 3만 뒤집어도 나머지는 그대로
+    s = tap(s, 3);
+    expect(s.pans[3].phase).toBe('side2');
+    expect(s.pans.filter((p) => p.phase === 'side1')).toHaveLength(7);
+    // stage 1: 금형 수 밖 금형은 조작 불가
+    const s1 = quietService();
+    const max1 = STAGES[0].maxPans;
+    expect(tap(s1, max1)).toBe(s1);
+  });
+
+  it('호환 액션: HOLD_END 무동작(자동 투입 유지), HOLD_START=투입 단계 탭, DISCARD_PAN 재료 복구 없음', () => {
     let s = quietService(6);
-    s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-    s = hold(s, 0, 1000);
+    s = reduce(s, { type: 'HOLD_START', panId: 0 });
+    expect(s.pans[0].holding).toBe('batter');
+    expect(reduce(s, { type: 'HOLD_END', panId: 0 })).toBe(s);
+    s = tickFor(s, 100);
     const inv = s.inventoryG.batter;
     s = reduce(s, { type: 'DISCARD_PAN', panId: 0 });
     expect(s.pans[0].phase).toBe('empty');
+    expect(s.pans[0].holding).toBeNull();
     expect(s.inventoryG.batter).toBe(inv);
     expect(s.today.discarded).toBe(1);
     expect(s.today.failed).toBe(1);
+  });
+
+  it('특별 대화 중 자동 투입·굽기 정지, 대화 후 이어서 진행', () => {
+    let s = quietService(8);
+    s = tap(s, 0);
+    s = tickFor(s, 20);
+    const g = s.pans[0].baseG;
+    s = { ...s, special: { status: 'dialogue', dialogueId: SPECIAL_DIALOGUES[0].id, customerId: SPECIAL_DIALOGUES[0].customerId, step: 'intro', chosenId: null } };
+    expect(reduce(s, { type: 'TICK', dtMs: 200 })).toBe(s);
+    expect(tap(s, 1)).toBe(s);
+    s = { ...s, special: { status: 'none', dialogueId: null, customerId: null, step: 'intro', chosenId: null } };
+    expect(s.pans[0].holding).toBe('batter');
+    s = tickFor(s, 20);
+    expect(s.pans[0].baseG).toBeGreaterThan(g);
+  });
+});
+
+describe('가게 이름 (D108)', () => {
+  const fallback = CONFIG.defaultShopName ?? '우리 붕어빵';
+  const max = CONFIG.shopNameMaxLength ?? 10;
+  const title = () => ({ ...createNewGame(1), phase: 'title' as const });
+  it('NEW_GAME: 기본값 / trim / 최대 길이 자르기', () => {
+    expect(reduce(title(), { type: 'NEW_GAME' }).shopName).toBe(fallback);
+    expect(reduce(title(), { type: 'NEW_GAME', shopName: '   ' }).shopName).toBe(fallback);
+    expect(reduce(title(), { type: 'NEW_GAME', shopName: '  소담 붕어빵  ' }).shopName).toBe('소담 붕어빵'.slice(0, max));
+    const long = '가'.repeat(max + 5);
+    expect(reduce(title(), { type: 'NEW_GAME', shopName: long }).shopName).toBe('가'.repeat(max));
+    expect(createNewGame(1).shopName).toBe(fallback);
+  });
+  it('불러오기: 이름 없는 옛 상태에 기본 이름', () => {
+    const { shopName: _x, ...old } = createNewGame(2, '다른 이름');
+    expect(normalizeLoaded(old as GameState).shopName).toBe(fallback);
+    expect(normalizeLoaded(createNewGame(2, '다른 이름')).shopName).toBe('다른 이름'.slice(0, max));
   });
 });
 
@@ -231,8 +338,7 @@ describe('재고', () => {
   it('재고 이월(유통기한 없음): 다음날 관리 화면에 그대로', () => {
     let s = run(createNewGame(9), { type: 'START_DAY' });
     s = { ...s, acceptingCustomers: false, visitorsRemaining: 0 };
-    s = reduce(s, { type: 'SELECT', ingredient: 'batter' });
-    s = hold(s, 0, 5000);
+    s = tickUntil(tap(s, 0), pouring(0));
     const inv = { ...s.inventoryG };
     s = reduce(s, { type: 'CLOSE_EARLY' });
     s = tickFor(s, 100);
@@ -448,7 +554,7 @@ describe('특별 대화 (D050–058)', () => {
     // 대화 중 시계 정지 + 조리 불가
     const clock = s.clock;
     expect(reduce(s, { type: 'TICK', dtMs: 100 })).toBe(s);
-    expect(reduce(s, { type: 'HOLD_START', panId: 0 })).toBe(s);
+    expect(reduce(s, { type: 'TAP_PAN', panId: 0 })).toBe(s);
     expect(s.clock).toBe(clock);
     const aff0 = s.affinity[sd.customerId];
     s = reduce(s, { type: 'DIALOGUE_ADVANCE' });

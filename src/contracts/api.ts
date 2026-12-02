@@ -8,7 +8,7 @@ import type {
 
 // ───────────────────────── 게임 액션 (ui → game) ─────────────────────────
 export type GameAction =
-  | { type: 'NEW_GAME' }
+  | { type: 'NEW_GAME'; shopName?: string }   // 빈 값/누락 시 기본 이름
   | { type: 'LOAD_STATE'; state: GameState }
   /** 시계 진행. dt = performance.now() 차이(ms). 탭 비활성/일시정지 시 UI는 호출 중지 */
   | { type: 'TICK'; dtMs: number }
@@ -18,11 +18,11 @@ export type GameAction =
   | { type: 'EXPAND' }
   | { type: 'START_DAY' }
   // 영업 - 조리
-  | { type: 'SELECT'; ingredient: IngredientId | null }
+  | { type: 'SELECT'; ingredient: IngredientId | null } // UI는 속재료(RecipeId)만 선택. 선택은 유지되어 여러 금형에 연속 사용
   | { type: 'HOLD_START'; panId: number }
   | { type: 'HOLD_END'; panId: number }          // pointerup / pointercancel / blur 모두
-  | { type: 'TAP_PAN'; panId: number }           // 뚜껑 덮기 / 뒤집기 / 꺼내기(트레이)
-  | { type: 'DISCARD_PAN'; panId: number }       // 실패 재료 복구 없음
+  | { type: 'TAP_PAN'; panId: number }           // 유일한 금형 조작: 반죽/속재료/뚜껑 반죽 자동 투입 시작, 뒤집기, 꺼내기(실패 시 자동 폐기)
+  | { type: 'DISCARD_PAN'; panId: number }       // 호환용(UI 미사용). 실패 재료 복구 없음
   | { type: 'DISCARD_TRAY'; uid: string }
   // 영업 - 주문
   | { type: 'SERVE'; customerUid: string }       // 포장+판매 원자적 처리

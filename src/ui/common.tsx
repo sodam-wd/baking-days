@@ -1,6 +1,12 @@
 import type { ReactNode } from 'react';
 import type { IngredientId, RecipeId } from '../contracts/types';
-import { RECIPES, SHOP_ITEMS } from '../data';
+import { CONFIG, RECIPES, SHOP_ITEMS } from '../data';
+
+/** 가게 이름 표시 (D108). 빈 값이면 설정의 기본 이름(임시값) */
+export function displayShopName(name: string | undefined | null): string {
+  const n = (name ?? '').trim();
+  return n || CONFIG.defaultShopName || '우리 붕어빵';
+}
 
 export function won(n: number): string {
   return `${Math.round(n).toLocaleString('ko-KR')}원`;

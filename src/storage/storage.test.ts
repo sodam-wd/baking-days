@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { GameState } from '../contracts/types';
-import { createNewGame, createStore, reduce, startAutosave } from '../game';
+import { CONFIG } from '../data';
+import { SCHEMA_VERSION, createNewGame, createStore, reduce, startAutosave } from '../game';
 import { createTitleState } from '../game/reducer';
 import { getLastLoadError, storage } from './index';
 
@@ -44,6 +45,18 @@ describe('storage (IndexedDB)', () => {
     expect(getLastLoadError()).toContain('손상');
     await rawPut('garbage');
     expect(await storage.loadGame()).toBeNull();
+  });
+
+  it('v1 저장 마이그레이션: 가게 이름 기본값 채움, 새 이름은 저장·복원', async () => {
+    const { shopName: _x, ...old } = createNewGame(6);
+    await rawPut({ schemaVersion: 1, savedAt: 0, state: { ...old, schemaVersion: 1 } });
+    const loaded = (await storage.loadGame())!;
+    expect(loaded).not.toBeNull();
+    expect(loaded.shopName).toBe(CONFIG.defaultShopName ?? '우리 붕어빵');
+    expect(loaded.schemaVersion).toBe(SCHEMA_VERSION);
+    const named = reduce({ ...createNewGame(7), phase: 'title' }, { type: 'NEW_GAME', shopName: '소담' });
+    await storage.saveGame(named);
+    expect((await storage.loadGame())!.shopName).toBe('소담');
   });
 
   it('미래 버전 → null', async () => {

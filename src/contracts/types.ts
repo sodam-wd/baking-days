@@ -158,8 +158,8 @@ export interface GameConfig {
   startingBags: number;
   dayLengthMs: number;              // 영업 시간 (실시간)
   batterBaseRatio: number;          // 반죽 중 하판 비율 (나머지가 뚜껑)
-  pourRateGPerSec: number;          // 길게 누를 때 반죽 투입 속도
-  fillRateGPerSec: number;          // 속재료 투입 속도
+  pourRateGPerSec: number;          // 금형 탭 후 반죽 자동 투입 속도
+  fillRateGPerSec: number;          // 속재료 자동 투입 속도
   side1: BakeWindow;                // 1면 굽기 판정 (ms)
   side2: BakeWindow;                // 2면 굽기 판정
   stockLevels: number[];            // 재고/stockFullG 비율 → 이미지 단계 1..5 경계 (오름차순 4개 비율, 0이면 빈 통)
@@ -186,6 +186,8 @@ export interface GameConfig {
   priceMinRatio?: number;           // 추천가 대비 가격 조정 범위
   priceMaxRatio?: number;
   arrivalSpreadRatio?: number;      // 영업시간 중 도착 분포 비율
+  defaultShopName?: string;         // 가게 이름 미입력 시 기본값 (D108)
+  shopNameMaxLength?: number;
 }
 
 export interface BakeWindow {
@@ -201,15 +203,16 @@ export type Phase = 'title' | 'management' | 'service' | 'settlement' | 'closed'
 export type CookQuality = 'undercooked' | 'golden' | 'burnt';
 
 /**
- * 금형 FSM (TECH_SPEC): empty→base→filling→cover→side1→flip→side2→done→tray/discard
- *  - empty   : 비어 있음
- *  - base    : 하판 반죽 투입 중/완료(필요량 미달이면 다음 단계 금지)
- *  - filling : 속재료 투입 중/완료
- *  - cover   : 뚜껑 반죽 투입 중/완료 (완료 시 TAP으로 뚜껑 덮기 → side1 시작)
- *  - side1   : 1면 굽는 중 (게이지 표시, 굽기 시작 즉시)
- *  - flip    : 뒤집는 연출 상태(즉시 side2로 진행 가능, UI 애니메이션용)
- *  - side2   : 2면 굽는 중
- *  - done    : 꺼냄 대기 없음 — side2에서 TAP 하면 품질 확정 후 트레이로 이동, 금형은 empty
+ * 금형 FSM (TECH_SPEC + D026a/D104): empty→base→filling→cover→side1→flip→side2→(트레이|자동 폐기)
+ * 조작은 금형 탭(TAP_PAN) 하나로 진행한다. 도구 선택·길게 누름 없음.
+ *  - empty   : 탭 → 하판 반죽 자동 투입 시작(holding='batter', holdStartClock 설정). 필요량 도달 시 자동 정지 → filling 대기
+ *  - filling : 속재료가 선택(selected=RecipeId)된 상태로 탭 → recipeId 결정, 속재료 자동 투입. 미선택이면 notice
+ *  - (속재료 완료 후) 탭 → 뚜껑 반죽 자동 투입(phase cover). 필요량 도달 시 자동으로 뚜껑 덮고 side1 시작(게이지 즉시)
+ *  - side1   : 탭 → 뒤집기, side1 품질 확정, side2 시작
+ *  - side2   : 탭 → 꺼내기. 두 면 중 나쁜 품질이 golden이면 트레이, undercooked/burnt면 자동 폐기(failed/discarded 집계, notice)
+ *  - 자동 투입 중 탭은 무시. 재고 부족 시 투입 정지 + notice, 재고가 생기면 다시 탭해서 재개
+ *  - holding/holdStartClock 필드는 "자동 투입 진행 중" 표시로 재사용한다(UI 애니메이션용)
+ *  - HOLD_START/HOLD_END 액션은 호환용으로 남지만 UI는 사용하지 않는다
  */
 export type PanPhase = 'empty' | 'base' | 'filling' | 'cover' | 'side1' | 'flip' | 'side2' | 'done';
 
@@ -301,6 +304,8 @@ export interface ActiveEvent {
 
 export interface GameState {
   schemaVersion: number;
+  /** 플레이어가 새 게임에서 정한 가게 이름 (D108) */
+  shopName: string;
   day: number;
   phase: Phase;
   cash: number;

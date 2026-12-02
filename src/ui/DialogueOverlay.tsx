@@ -56,7 +56,13 @@ export function DialogueOverlay() {
 
   return (
     <div className="dialogue-overlay" role="dialog" aria-modal="true" aria-label={`${name}와의 대화`}>
-      <div className="dialogue-portrait" style={{ left: SERVICE_LAYOUT.ordering.x, top: SERVICE_LAYOUT.ordering.y, width: SERVICE_LAYOUT.ordering.w, height: SERVICE_LAYOUT.ordering.h }}>
+      <div className="dialogue-portrait" style={{
+          // 가운데 설계 박스 기준 좌표 → 풀블리드 스테이지 좌표 (--dx/--dy, App 참고)
+          left: `calc(var(--dx) + ${SERVICE_LAYOUT.ordering.x}px)`,
+          top: `calc(var(--dy) + ${SERVICE_LAYOUT.ordering.y}px)`,
+          width: SERVICE_LAYOUT.ordering.w,
+          height: SERVICE_LAYOUT.ordering.h,
+        }}>
         <SafeImg src={characterImage(dialogue.customerId, expr)} alt={`${name} (${expr})`} className="dialogue-img" fallback={<PersonFallback />} />
       </div>
       <div className="dialogue-box">
