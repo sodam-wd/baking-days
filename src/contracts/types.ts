@@ -174,6 +174,18 @@ export interface GameConfig {
   bankruptcyCashThreshold: number;  // 폐업 확인 조건(임시)
   recommendedBuyFactor: number;     // 추천 구매량 = 예상 판매 × 레시피량 × factor - 재고
   failureAllowance: number;         // 추천 구매 시 실패 여유분 비율
+  // ── 선택 튜닝 값(T0 보완, 전부 미확정 provisional). 없으면 src/game/tuning.ts 임시 기본값 ──
+  awarenessVisitorBonus?: number;   // 인지도 1당 방문 배율
+  visitorVariance?: number;         // 일일 방문 ±비율
+  maxOrderQty?: number;
+  mainVisitChance?: number;         // 주요 손님 등장 확률
+  mainSubstituteAcceptRate?: number;
+  visitTypeAffinity?: { daily: number; personal: number }; // 방문 목적 변화 호감도 경계
+  specialRequestChance?: number;
+  leaveAnimMs?: number;
+  priceMinRatio?: number;           // 추천가 대비 가격 조정 범위
+  priceMaxRatio?: number;
+  arrivalSpreadRatio?: number;      // 영업시간 중 도착 분포 비율
 }
 
 export interface BakeWindow {
@@ -253,6 +265,8 @@ export interface CustomerInstance {
   /** 판매 후 특별 대화를 요청할 예정이면 dialogue id */
   pendingSpecialId: string | null;
   result: 'sold' | 'refused' | 'timeout' | null;
+  /** leaving 상태로 퇴장 표정 연출 후 left 로 바뀌는 clock (T0 보완 승인) */
+  leaveClock?: number | null;
 }
 
 /** 특별 대화 진행 (확정 D050–058) */
