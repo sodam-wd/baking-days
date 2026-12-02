@@ -35,11 +35,11 @@ export const CONFIG: GameConfig = {
   /**
    * 재고 이미지 단계 경계 — stockFullG 대비 "비율"(0~1) 4개, 오름차순.
    *   g == 0                     → 0 (공통 빈 통 empty.png)
-   *   0 < r <= 0.2               → 1
-   *   0.2 < r <= 0.4             → 2
-   *   0.4 < r <= 0.6             → 3
-   *   0.6 < r <= 0.8             → 4
-   *   r > 0.8 (가득 이상 포함)    → 5
+   *   0 < r < 0.2                → 1
+   *   0.2 <= r < 0.4             → 2
+   *   0.4 <= r < 0.6             → 3
+   *   0.6 <= r < 0.8             → 4
+   *   r >= 0.8 (가득 이상 포함)   → 5   (경계값은 다음 단계: game selectors 구현과 일치)
    * (r = g / stockFullG[ing]). 품목마다 통 크기가 달라 g 절대값 대신 비율을 사용한다.
    */
   stockLevels: [0.2, 0.4, 0.6, 0.8],
@@ -67,7 +67,7 @@ export const CONFIG: GameConfig = {
   },
   affinityPerPurchase: 3, // 호감도 0~100 척도 (임시)
   awarenessPerSatisfiedSale: 1,
-  bankruptcyCashThreshold: 2000, // 폐업 확인 조건 (임시): 현금이 이 값 미만이고 만들 수 있는 메뉴가 없을 때
+  bankruptcyCashThreshold: 2000, // 폐업 확인 조건 (임시): 현금이 이 값 미만이고 만들 수 있는 메뉴가 없을 때 (game은 봉투 부족+구매 불가도 포함)
   recommendedBuyFactor: 1.0,
   failureAllowance: 0.15,
   // ── 선택 튜닝 값 (전부 임시 provisional) ──
