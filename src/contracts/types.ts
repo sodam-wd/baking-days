@@ -162,7 +162,7 @@ export interface GameConfig {
   fillRateGPerSec: number;          // 속재료 투입 속도
   side1: BakeWindow;                // 1면 굽기 판정 (ms)
   side2: BakeWindow;                // 2면 굽기 판정
-  stockLevels: number[];            // 재고 g → 이미지 단계 1..5 경계 (오름차순 4개 경계)
+  stockLevels: number[];            // 재고/stockFullG 비율 → 이미지 단계 1..5 경계 (오름차순 4개 비율, 0이면 빈 통)
   stockFullG: Record<IngredientId, number>; // 통 가득 기준량 (높이 표시)
   lowStockWarnServings: number;     // N마리 미만 재고 시 부족 경고
   maxSpecialPerDay: number;         // 깊은 이야기 하루 1~3명 (확정 범위)
