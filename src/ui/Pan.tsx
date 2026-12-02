@@ -103,21 +103,6 @@ function MoldPlate() {
   );
 }
 
-/** 현재 단계에서 쓸 수 없는 금형 칸 (확장 시 사용) — 작업대가 비어 보이지 않게 채운다 */
-export function LockedPan() {
-  return (
-    <div className="pan locked" aria-label="확장 시 사용할 금형 자리">
-      <svg viewBox="0 0 160 108" className="pan-svg" aria-hidden>
-        <MoldPlate />
-        <rect x="4" y="6" width="140" height="96" rx="16" fill="#4a403c" stroke="#241d1b" strokeWidth="3" />
-        <path d={FISH_PATH} transform={`translate(${FX} ${FY})`} fill="#3a312e" stroke="#2a2220" strokeWidth="2" />
-        <rect x="143" y="30" width="10" height="48" rx="4" fill="#2c2422" />
-      </svg>
-      <span className="pan-locked-label">확장 시 사용</span>
-    </div>
-  );
-}
-
 export const Pan = memo(function Pan({ id }: { id: number }) {
   // 셀렉터가 새 객체를 반환하므로 상태 전체를 구독하고 렌더 중 계산한다(스냅샷 캐시 문제 방지).
   const s = useGame((st) => st);

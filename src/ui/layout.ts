@@ -5,7 +5,7 @@
  *
  * 풀블리드 스테이지(D105): scale = min(vw/1280, vh/720), 스테이지 논리 크기 = (vw/scale)×(vh/scale).
  * → 항상 뷰포트를 정확히 채우고 논리 크기는 1280×720 이상. 배경은 스테이지 전체를 덮고,
- *   영업 화면 UI는 "가운데 그룹(1280 폭, 아래 정렬) + 좌/우 가장자리 그룹"으로 배치해 빈 띠가 없게 한다.
+ *   영업 화면: 손님 영역은 가운데 설계 박스(1280 폭, 아래 정렬) + 좌측 대기열, 작업대는 스테이지 전체 폭.
  */
 import type { Stage } from '../contracts/types';
 
@@ -25,31 +25,100 @@ export type Rect = { x: number; y: number; w: number; h: number };
 
 /**
  * 영업 화면 좌표 (설계 박스 1280×720 기준, 아래 정렬).
- * 최대 구성(금형 8, 속재료 10) 기준 고정 크기 — 잠긴 칸도 같은 자리에 그려 작업대가 항상 꽉 차 보인다.
- * queue·bags·batter 는 좌측, bubble·tray 는 우측 가장자리에 붙고, 나머지는 가운데 1280 박스에 붙는다.
+ * 손님 영역(대기열·정면 손님·말풍선·대화 초상화)은 1차 버전(499683f) 크기·위치 그대로.
+ * 작업대는 카운터선 아래 남은 높이 × 스테이지 전체 폭을 쓰고, 현재 단계에 필요한 통·금형만 배치한다
+ * (개수·실제 폭에 맞춰 benchLayout 으로 크기·간격 계산).
  */
 export const SERVICE_LAYOUT = {
-  /** 카운터(나무 상판) 윗면 */
-  counterTop: 252,
-  // ── 상단 손님 영역 (D041) ──
-  queue: { x: 10, y: 92, w: 420, h: 200 } as Rect,          // 좌측 가장자리 그룹
-  ordering: { x: 520, y: 40, w: 240, h: 262 } as Rect,      // 가운데 (아래 일부는 카운터 뒤로 가려짐)
-  bubble: { w: 452, h: 206, right: 10, y: 42 },             // 우측 가장자리 그룹
-  // ── 작업대 ──
-  tubs: { x: 214, y: 258, cols: 5, cellW: 154, cellH: 76, gap: 6 }, // 2줄×5
-  griddle: { x: 204, y: 420, w: 812, h: 294 } as Rect,
-  panGrid: { cols: 4, rows: 2, padX: 30, padY: 12, gap: 8 },
-  bags: { x: 12, y: 262, w: 186, h: 196 } as Rect,          // 좌측 가장자리 그룹
-  batter: { x: 26, y: 474, w: 160, h: 230 } as Rect,        // 좌측 가장자리 그룹
-  menuBoard: { w: 214, h: 270, right: 20, y: 262 },         // 우측 가장자리 그룹 (메뉴판 칠판)
-  tray: { w: 240, h: 168, right: 8, y: 544 },               // 우측 가장자리 그룹
+  /** 카운터(나무 상판) 윗면 = 1차 버전 카운터선 */
+  counterTop: 330,
+  // ── 상단 손님 영역 (D041, 1차 버전 값) ──
+  queue: { x: 12, y: 64, w: 330, h: 258 } as Rect,          // 좌측 가장자리 그룹
+  ordering: { x: 360, y: 58, w: 280, h: 272 } as Rect,      // 가운데 (아래 끝 = 카운터선)
+  bubble: { x: 656, y: 66, w: 612, h: 256 } as Rect,        // 가운데 박스 (정면 손님 오른쪽)
 };
+
+/** 작업대 치수 (논리 px). 좌 봉투 · 가운데 통+불판 · 우 트레이 */
+export const BENCH = {
+  topGap: 10, bottomGap: 6, sideInset: 8, colGap: 14,
+  bags: { w: 168, h: 196 },
+  tray: { w: 256, h: 196 },
+  vGap: 8,
+  tubGap: 8, tubAspect: 2.0, tubH1: 96, tubH2: 64, tubMinW: 100, tubSpread: 0.3,
+  panAspect: 160 / 108, panGap: 10, panMaxH: 210, panSpread: 0.4,
+  griddlePadX: 30, griddlePadY: 12, griddleHandle: 26,
+};
+
+export type BenchLayout = {
+  tub: { rows: number; cols: number; w: number; h: number; gapX: number; gapY: number };
+  pan: { rows: number; cols: number; w: number; h: number; gapX: number; gapY: number };
+  griddle: { w: number; h: number };
+};
+
+/** 가운데 영역(w×h)에 통 nTubs개, 금형 nPans개를 가장 크게·넓게 배치하는 그리드 계산 */
+export function benchLayout(w: number, h: number, nTubs: number, nPans: number): BenchLayout {
+  const B = BENCH;
+  const tubN = Math.max(1, nTubs);
+  const panN = Math.max(1, nPans);
+  let best: (BenchLayout & { score: number }) | null = null;
+  for (const tubRows of [1, 2]) {
+    if (tubRows > tubN) continue;
+    const tubCols = Math.ceil(tubN / tubRows);
+    const tubH0 = tubRows === 1 ? B.tubH1 : B.tubH2;
+    let tubW = Math.min(tubH0 * B.tubAspect, (w - (tubCols - 1) * B.tubGap) / tubCols);
+    const tubH = Math.min(tubH0, tubW / 1.6);
+    if (tubW < B.tubMinW && tubRows === 1 && tubN > 2) continue;
+    tubW = Math.floor(tubW);
+    const tubGapX = Math.floor(Math.min(tubW * B.tubSpread, tubCols > 1 ? (w - tubCols * tubW) / (tubCols - 1) : 0));
+    const tubsH = tubRows * tubH + (tubRows - 1) * B.tubGap;
+    const griddleMaxH = h - tubsH - B.vGap;
+    for (const panRows of [1, 2]) {
+      if (panRows > panN) continue;
+      const panCols = Math.ceil(panN / panRows);
+      const innerW = w - 2 * B.griddleHandle - 2 * B.griddlePadX;
+      const innerH = griddleMaxH - 2 * B.griddlePadY;
+      let ph = Math.min(B.panMaxH, (innerH - (panRows - 1) * B.panGap) / panRows);
+      let pw = ph * B.panAspect;
+      if (pw * panCols + (panCols - 1) * B.panGap > innerW) {
+        pw = (innerW - (panCols - 1) * B.panGap) / panCols;
+        ph = pw / B.panAspect;
+      }
+      pw = Math.floor(pw);
+      ph = Math.floor(ph);
+      if (ph < 60) continue;
+      const panGapX = Math.floor(Math.max(B.panGap, Math.min(pw * B.panSpread, panCols > 1 ? (innerW - panCols * pw) / (panCols - 1) : 0)));
+      const gw = panCols * pw + (panCols - 1) * panGapX + 2 * B.griddlePadX;
+      const gh = panRows * ph + (panRows - 1) * B.panGap + 2 * B.griddlePadY;
+      // 금형 크기 우선, 그다음 가로 활용(빈 나무 띠 최소화)
+      const score = ph * 1000 + gw + tubH;
+      if (!best || score > best.score) {
+        best = {
+          score,
+          tub: { rows: tubRows, cols: tubCols, w: tubW, h: Math.floor(tubH), gapX: Math.max(B.tubGap, tubGapX), gapY: B.tubGap },
+          pan: { rows: panRows, cols: panCols, w: pw, h: ph, gapX: panGapX, gapY: B.panGap },
+          griddle: { w: gw, h: gh },
+        };
+      }
+    }
+  }
+  if (!best) {
+    const ph = 60;
+    const pw = Math.floor(ph * B.panAspect);
+    const cols = Math.ceil(panN / 2);
+    return {
+      tub: { rows: 2, cols: Math.ceil(tubN / 2), w: 96, h: 56, gapX: 6, gapY: 6 },
+      pan: { rows: 2, cols, w: pw, h: ph, gapX: 8, gapY: 8 },
+      griddle: { w: cols * pw + (cols - 1) * 8 + 2 * B.griddlePadX, h: 2 * ph + 8 + 2 * B.griddlePadY },
+    };
+  }
+  return best;
+}
 
 /** 정면 손님은 카운터 뒤에 선다: 카운터선에서 잘리는 표시 높이 (주문·특별 대화 공통 기준선) */
 export const CUSTOMER_CLIP_H = SERVICE_LAYOUT.counterTop - SERVICE_LAYOUT.ordering.y;
 
-/** 단계별 장식 화분 위치 (창가, 가운데 박스 기준) */
-export const PLANT_SPOTS = [{ x: 470, y: 204 }, { x: 800, y: 204 }, { x: 160, y: 204 }];
+/** 단계별 장식 화분 위치 (창가, 가운데 박스 기준, 1차 버전 값) */
+export const PLANT_SPOTS = [{ x: 600, y: 270 }, { x: 318, y: 270 }, { x: 8, y: 270 }];
 
 /** 단계별 영업 배경 레이어(간판/카운터/벽/조명) — 순수 시각 데이터 */
 export const SERVICE_THEME: Record<Stage, {

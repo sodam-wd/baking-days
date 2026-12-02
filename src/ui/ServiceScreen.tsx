@@ -1,10 +1,10 @@
 /**
  * 영업 화면 (1인칭, 한 화면 조리·판매, 작업대 전환 없음 D038–049).
- * D105/D106: 풀블리드. 네모 패널 없이 나무 카운터 위에 속재료 통 2줄×5, 큰 불판(금형 2줄×4), 우측 트레이, 좌측 봉투.
- * 최대 구성(금형 8, 속재료 10) 기준 고정 크기. 잠긴 칸도 채워서 작업대가 항상 꽉 차 보인다.
- * 상단 손님 영역은 D041(좌측 대기열 / 가운데 정면 손님 / 우측 주문 말풍선) 유지.
+ * D105/D106(2026-12-03 보정): 풀블리드. 네모 패널 없이 나무 카운터 위에 좌측 봉투, 가운데 속재료 통 + 큰 불판, 우측 트레이.
+ * 통·금형은 현재 단계에 필요한 만큼만(잠긴 자리 표시 없음), 개수와 실제 폭에 맞춰 크기·간격을 키워 작업대 전체 폭을 채운다.
+ * 메뉴판·반죽통 표시 없음(반죽 부족은 알림으로만). 상단 손님 영역은 1차 버전(499683f) 크기·위치(D041).
  */
-import { useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CustomerInstance, GameState, RecipeId, Stage } from '../contracts/types';
 import { RECIPE_IDS } from '../contracts/types';
 import { gameStore, selectors, useGame } from '../game';
@@ -13,9 +13,9 @@ import {
   SERVICE_BACKGROUND, bagImage, cookingImage, menuImage, orderingImage, queueImage, stockImage, toolImage,
 } from '../assets/manifest';
 import { SafeImg, PersonFallback, FishFallback, TrimmedImg } from './SafeImg';
-import { LockedPan, Pan, panWaitsFilling } from './Pan';
+import { Pan, panWaitsFilling } from './Pan';
 import { ConfirmDialog, Icon, displayShopName, formatClock, grams, recipeName, recipeOf, won } from './common';
-import { SERVICE_LAYOUT as L, SERVICE_THEME, PERSON_COLORS, PLANT_SPOTS, CUSTOMER_CLIP_H, type Rect } from './layout';
+import { SERVICE_LAYOUT as L, BENCH, benchLayout, SERVICE_THEME, PERSON_COLORS, PLANT_SPOTS, CUSTOMER_CLIP_H, type BenchLayout, type Rect } from './layout';
 import { DialogueOverlay, SpecialBanner } from './DialogueOverlay';
 
 const box = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
@@ -53,30 +53,17 @@ export function ServiceScreen() {
           ['--counter-y' as string]: `${L.counterTop}px`,
         }}
       />
-      {/* 좌측 가장자리 그룹 */}
+      {/* 좌측 가장자리: 대기열 */}
       <div className="edge-left">
         <QueueView s={s} />
-        <div className={`bench-part ${dim}`}>
-          <Bags s={s} />
-          <BatterPot s={s} />
-        </div>
       </div>
-      {/* 가운데 1280×720 설계 박스 (아래 정렬) */}
+      {/* 가운데 1280×720 설계 박스 (아래 정렬): 정면 손님 + 말풍선 */}
       <div className="design-box">
         {!inDialogue && <OrderingView s={s} />}
-        <div className={`bench-part ${dim}`}>
-          <Tubs s={s} />
-          <Griddle s={s} />
-        </div>
-      </div>
-      {/* 우측 가장자리 그룹 */}
-      <div className="edge-right">
         {!inDialogue && <OrderBubble s={s} />}
-        <div className={`bench-part ${dim}`}>
-          <MenuBoard s={s} />
-          <Tray s={s} />
-        </div>
       </div>
+      {/* 작업대: 카운터선 아래 × 스테이지 전체 폭 */}
+      <Bench s={s} dim={dim} />
       <Hud s={s} onCloseEarly={() => setConfirmClose(true)} />
       <SubHud s={s} />
       {inDialogue && <DialogueOverlay />}
@@ -104,7 +91,7 @@ function ServiceBackdrop({ stage, shopName }: { stage: Stage; shopName: string }
     <div className="service-backdrop" aria-hidden>
       {/* 기존 불완전 배경(목업)은 맨 뒤 바탕으로만 두고, 창/카운터 레이어가 그 위를 덮는다 */}
       <SafeImg src={SERVICE_BACKGROUND} alt="" className="service-bg-img" fit="cover" fallback={<div className="service-bg-fallback" />} />
-      <div className="window-panel" style={{ ['--wall' as string]: t.wall }}>
+      <div className="window-panel" style={{ ['--wall' as string]: t.wall, height: `calc(var(--dy) + ${L.counterTop}px)` }}>
         <div className="window-glass" style={{ opacity: 0.9 - t.light * 0.2 }}>
           <div className="street-far" />
           <div className="snow" />
@@ -193,8 +180,8 @@ function QueueView({ s }: { s: GameState }) {
         const p = patienceLeft(s, c);
         return (
           <div key={c.uid} className="queue-person" style={{ zIndex: 20 - i }}>
-            <div className={`patience mini ${p < 0.3 ? 'low' : ''}`}><div style={{ width: `${p * 100}%` }} /></div>
             <SafeImg src={queueImage(c.sprite)} alt={c.kind === 'main' ? mainName(c) : '손님'} className="queue-img" fallback={<PersonFallback color={personColor(c)} />} />
+            <div className={`patience mini ${p < 0.3 ? 'low' : ''}`}><div style={{ width: `${p * 100}%` }} /></div>
           </div>
         );
       })}
@@ -239,7 +226,7 @@ function OrderingView({ s }: { s: GameState }) {
 function OrderBubble({ s }: { s: GameState }) {
   const c = currentFront(s);
   const [subFor, setSubFor] = useState<RecipeId | null>(null);
-  const style: CSSProperties = { right: L.bubble.right, top: L.bubble.y, width: L.bubble.w, minHeight: L.bubble.h };
+  const style: CSSProperties = { left: L.bubble.x, top: L.bubble.y, width: L.bubble.w, minHeight: L.bubble.h };
   if (!c) return null;
   const leaving = c.status === 'leaving';
 
@@ -345,40 +332,68 @@ function selectRecipe(id: RecipeId) {
   gameStore.dispatch({ type: 'SELECT', ingredient: cur === id ? null : id });
 }
 
-/** 반죽 단지 장식 + 남은 양 (도구 선택 없음, D026a) */
-function BatterPot({ s }: { s: GameState }) {
-  const low = selectors.isLowStock(s, 'batter');
-  const empty = s.inventoryG.batter <= 0;
+/** 작업대 가운데 영역 크기를 재서(논리 px, transform 영향 없음) 통·금형 그리드를 계산 */
+function useMeasure<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [size, setSize] = useState({ w: 820, h: 370 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const upd = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setSize((p) => (p.w === w && p.h === h ? p : { w, h }));
+    };
+    upd();
+    const ro = new ResizeObserver(upd);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size] as const;
+}
+
+/** 작업대: 좌 봉투 · 가운데(속재료 통 + 불판) · 우 트레이. 특별 대화 중 어둡게 비활성 */
+function Bench({ s, dim }: { s: GameState; dim: string }) {
+  const [ref, size] = useMeasure<HTMLDivElement>();
+  const unlockedIds = new Set(selectors.unlockedRecipes(s).map((r) => r.id));
+  const tubIds = RECIPE_IDS.filter((id) => unlockedIds.has(id));
+  const maxPans = Math.min(8, STAGES.find((d) => d.stage === s.stage)?.maxPans ?? s.pans.length, s.pans.length);
+  const lay = benchLayout(size.w, size.h, tubIds.length, maxPans);
   return (
-    <div className={`batter-pot ${low ? 'low' : ''}`} style={box(L.batter)} aria-label={`반죽 남은 양 ${grams(s.inventoryG.batter)}`}>
-      <SafeImg src={toolImage('batter_pot')} alt="" className="batter-img" fallback={<div className="tub-fallback" style={{ ['--c' as string]: '#f2d7a0', ['--fill' as string]: '70%' }} />} />
-      <span className="bench-label">반죽 {grams(s.inventoryG.batter)}</span>
-      {empty ? <span className="tag tag-out">반죽 없음</span> : low && <span className="tag tag-low">부족</span>}
+    <div
+      className={`bench ${dim}`}
+      style={{
+        left: `calc(var(--sal) + ${BENCH.sideInset}px)`,
+        right: `calc(var(--sar) + ${BENCH.sideInset}px)`,
+        top: `calc(var(--dy) + ${L.counterTop + BENCH.topGap}px)`,
+        bottom: `calc(var(--sab) + ${BENCH.bottomGap}px)`,
+        gap: BENCH.colGap,
+      }}
+    >
+      <Bags s={s} />
+      <div className="bench-center" ref={ref} style={{ gap: BENCH.vGap }}>
+        <Tubs s={s} ids={tubIds} lay={lay} />
+        <Griddle count={maxPans} lay={lay} />
+      </div>
+      <Tray s={s} />
     </div>
   );
 }
 
-/** 속재료 통 2줄×5: 10종 전부 같은 자리에. 잠긴 메뉴는 뚜껑 덮인 통 + 자물쇠 + 'LV.n 해금'. */
-function Tubs({ s }: { s: GameState }) {
-  const unlockedIds = new Set(selectors.unlockedRecipes(s).map((r) => r.id));
+/** 속재료 통: 현재 단계에서 해금된 것만(D106 보정). 개수·폭에 맞춰 1~2줄, 가운데 정렬 */
+function Tubs({ s, ids, lay }: { s: GameState; ids: RecipeId[]; lay: BenchLayout }) {
   // 하판이 끝나 속재료를 기다리는 금형이 있고 아직 속재료를 고르지 않았으면 통들을 살짝 강조
   const sel = s.selected && s.selected !== 'batter' ? s.selected : null;
   const waits = !sel && s.pans.some((p, i) => panWaitsFilling(p, selectors.panFill(s, i)));
-  const T = L.tubs;
+  const T = lay.tub;
   return (
-    <div className={`tubs ${waits ? 'beckon' : ''}`} style={{ left: T.x, top: T.y, width: T.cols * T.cellW + (T.cols - 1) * T.gap, gridTemplateColumns: `repeat(${T.cols}, ${T.cellW}px)`, gridAutoRows: `${T.cellH}px`, gap: T.gap }}>
-      {RECIPE_IDS.map((id) => {
+    <div
+      className={`tubs ${waits ? 'beckon' : ''}`}
+      style={{ gridTemplateColumns: `repeat(${T.cols}, ${T.w}px)`, gridAutoRows: `${T.h}px`, columnGap: T.gapX, rowGap: T.gapY }}
+    >
+      {ids.map((id) => {
         const r = RECIPES.find((x) => x.id === id);
         if (!r) return <div key={id} />;
-        if (!unlockedIds.has(id)) {
-          return (
-            <div key={id} className="tub locked" aria-label={`${r.name} 속재료 잠김, LV.${r.unlockStage} 해금`}>
-              <span className="tub-body" aria-hidden><span className="tub-inner" /></span>
-              <span className="tub-lid" aria-hidden />
-              <span className="tub-lock"><Icon name="lock" size={18} /> LV.{r.unlockStage} 해금</span>
-            </div>
-          );
-        }
         const lvl = selectors.stockLevel(s, id);
         const isSel = s.selected === id;
         const soldOut = selectors.isSoldOut(s, id);
@@ -412,47 +427,26 @@ function Tubs({ s }: { s: GameState }) {
   );
 }
 
-/** 큰 불판 하나에 금형 2줄×4 (최대 8). 현재 단계에서 못 쓰는 칸은 '확장 시 사용'. */
-function Griddle({ s }: { s: GameState }) {
-  const max = Math.min(8, STAGES.find((d) => d.stage === s.stage)?.maxPans ?? s.pans.length, s.pans.length);
-  const G = L.panGrid;
+/** 큰 불판 하나에 현재 단계 금형 수(maxPans)만. 불판 크기도 금형 수에 맞춘다 */
+function Griddle({ count, lay }: { count: number; lay: BenchLayout }) {
+  const P = lay.pan;
   return (
-    <div className="griddle" style={box(L.griddle)}>
+    <div className="griddle" style={{ width: lay.griddle.w, height: lay.griddle.h }}>
       <span className="griddle-handle left" aria-hidden />
       <span className="griddle-handle right" aria-hidden />
       <div
         className="pans"
         style={{
-          inset: `${G.padY}px ${G.padX}px`,
-          gridTemplateColumns: `repeat(${G.cols}, 1fr)`,
-          gridTemplateRows: `repeat(${G.rows}, 1fr)`,
-          gap: G.gap,
+          inset: `${BENCH.griddlePadY}px ${BENCH.griddlePadX}px`,
+          gridTemplateColumns: `repeat(${P.cols}, ${P.w}px)`,
+          gridAutoRows: `${P.h}px`,
+          columnGap: P.gapX,
+          rowGap: P.gapY,
         }}
       >
-        {Array.from({ length: G.cols * G.rows }, (_, i) => (i < max ? <Pan key={i} id={i} /> : <LockedPan key={i} />))}
+        {Array.from({ length: count }, (_, i) => <Pan key={i} id={i} />)}
       </div>
       <div className="griddle-fire" aria-hidden />
-    </div>
-  );
-}
-
-/** 우측 메뉴판(칠판): 오늘 팔 수 있는 메뉴와 가격, 품절 표시 */
-function MenuBoard({ s }: { s: GameState }) {
-  const list = selectors.unlockedRecipes(s);
-  return (
-    <div className="menu-board" style={{ right: L.menuBoard.right, top: L.menuBoard.y, width: L.menuBoard.w, height: L.menuBoard.h }} aria-label="메뉴판">
-      <div className="menu-board-title">메뉴</div>
-      <ul>
-        {list.map((r) => {
-          const out = selectors.isSoldOut(s, r.id);
-          return (
-            <li key={r.id} className={out ? 'out' : ''}>
-              <span>{r.name}</span>
-              <span>{out ? '품절' : won(s.prices[r.id] ?? r.price)}</span>
-            </li>
-          );
-        })}
-      </ul>
     </div>
   );
 }
@@ -464,7 +458,7 @@ function Tray({ s }: { s: GameState }) {
   const counts = new Map<RecipeId, number>();
   s.tray.forEach((t) => counts.set(t.recipeId, (counts.get(t.recipeId) ?? 0) + 1));
   return (
-    <div className="tray" style={{ right: L.tray.right, top: L.tray.y, width: L.tray.w, height: L.tray.h }} aria-label={`트레이 ${s.tray.length}개`}>
+    <div className="tray" style={{ width: BENCH.tray.w, height: BENCH.tray.h }} aria-label={`트레이 ${s.tray.length}개`}>
       <SafeImg src={toolImage('tray')} alt="" className="tray-bg" fallback={<div className="tray-bg-fallback" />} />
       <div className="tray-items">
         {shown.map((t, i) => (
@@ -487,7 +481,7 @@ function Tray({ s }: { s: GameState }) {
 function Bags({ s }: { s: GameState }) {
   const lack = s.bags < CONFIG.bagsPerOrder;
   return (
-    <div className={`bags ${lack ? 'low' : ''}`} style={box(L.bags)} aria-label={`봉투 ${s.bags}장`}>
+    <div className={`bags ${lack ? 'low' : ''}`} style={{ width: BENCH.bags.w, height: BENCH.bags.h }} aria-label={`봉투 ${s.bags}장`}>
       <SafeImg src={toolImage('bag_holder')} alt="" className="bags-img" fallback={<SafeImg src={bagImage(1)} alt="" className="bags-img" />} />
       <span className="bench-label">봉투 {s.bags}장</span>
       {lack && <span className="tag tag-out">봉투 부족</span>}
