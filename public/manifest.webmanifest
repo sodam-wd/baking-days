@@ -1,0 +1,15 @@
+{
+  "name": "하루를 굽는 가게",
+  "short_name": "하루를 굽는 가게",
+  "description": "붕어빵을 굽고, 사람을 만나고, 우리만의 하루를 만들어가는 가게 경영 게임",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#FFF3DF",
+  "theme_color": "#795047",
+  "lang": "ko",
+  "icons": [
+    { "src": "assets/ui/icon.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}
