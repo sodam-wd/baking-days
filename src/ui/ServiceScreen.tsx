@@ -15,7 +15,7 @@ import {
 import { SafeImg, PersonFallback, FishFallback, TrimmedImg } from './SafeImg';
 import { LockedPan, Pan, panWaitsFilling } from './Pan';
 import { ConfirmDialog, Icon, displayShopName, formatClock, grams, recipeName, recipeOf, won } from './common';
-import { SERVICE_LAYOUT as L, SERVICE_THEME, PERSON_COLORS, PLANT_SPOTS, type Rect } from './layout';
+import { SERVICE_LAYOUT as L, SERVICE_THEME, PERSON_COLORS, PLANT_SPOTS, CUSTOMER_CLIP_H, type Rect } from './layout';
 import { DialogueOverlay, SpecialBanner } from './DialogueOverlay';
 
 const box = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
@@ -228,8 +228,8 @@ function OrderingView({ s }: { s: GameState }) {
     );
   }
   return (
-    <div className={`ordering ${c.status === 'leaving' ? 'leaving' : ''}`} style={box(L.ordering)} key={c.uid}>
-      <SafeImg src={orderingImage(c.sprite, c.expression)} alt={c.kind === 'main' ? mainName(c) : '주문 손님'} className="ordering-img" fallback={<PersonFallback color={personColor(c)} />} />
+    <div className={`ordering ${c.status === 'leaving' ? 'leaving' : ''}`} style={{ ...box(L.ordering), height: CUSTOMER_CLIP_H }} key={c.uid}>
+      <SafeImg src={orderingImage(c.sprite, c.expression)} alt={c.kind === 'main' ? mainName(c) : '주문 손님'} className="ordering-img" style={{ height: L.ordering.h }} fallback={<PersonFallback color={personColor(c)} />} />
       {c.kind === 'main' && <span className="name-tag">{mainName(c)}</span>}
     </div>
   );

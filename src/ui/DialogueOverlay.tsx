@@ -7,7 +7,7 @@ import { gameStore, selectors, useGame } from '../game';
 import { MAIN_CUSTOMERS } from '../data';
 import { characterImage } from '../assets/manifest';
 import { SafeImg, PersonFallback } from './SafeImg';
-import { SERVICE_LAYOUT } from './layout';
+import { CUSTOMER_CLIP_H, SERVICE_LAYOUT } from './layout';
 
 export function SpecialBanner() {
   const status = useGame((s) => s.special.status);
@@ -61,9 +61,10 @@ export function DialogueOverlay() {
           left: `calc(var(--dx) + ${SERVICE_LAYOUT.ordering.x}px)`,
           top: `calc(var(--dy) + ${SERVICE_LAYOUT.ordering.y}px)`,
           width: SERVICE_LAYOUT.ordering.w,
-          height: SERVICE_LAYOUT.ordering.h,
+          // 카운터선에서 잘라 카운터 뒤에 선 것처럼 (주문 중과 같은 기준선)
+          height: CUSTOMER_CLIP_H,
         }}>
-        <SafeImg src={characterImage(dialogue.customerId, expr)} alt={`${name} (${expr})`} className="dialogue-img" fallback={<PersonFallback />} />
+        <SafeImg src={characterImage(dialogue.customerId, expr)} alt={`${name} (${expr})`} className="dialogue-img" style={{ height: SERVICE_LAYOUT.ordering.h }} fallback={<PersonFallback />} />
       </div>
       <div className="dialogue-box">
         <div className="dialogue-name">{line?.speaker === 'player' ? '나' : line?.speaker === 'narration' ? '' : name}</div>

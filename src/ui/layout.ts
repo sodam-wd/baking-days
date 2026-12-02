@@ -45,6 +45,9 @@ export const SERVICE_LAYOUT = {
   tray: { w: 240, h: 168, right: 8, y: 544 },               // 우측 가장자리 그룹
 };
 
+/** 정면 손님은 카운터 뒤에 선다: 카운터선에서 잘리는 표시 높이 (주문·특별 대화 공통 기준선) */
+export const CUSTOMER_CLIP_H = SERVICE_LAYOUT.counterTop - SERVICE_LAYOUT.ordering.y;
+
 /** 단계별 장식 화분 위치 (창가, 가운데 박스 기준) */
 export const PLANT_SPOTS = [{ x: 470, y: 204 }, { x: 800, y: 204 }, { x: 160, y: 204 }];
 
