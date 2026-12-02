@@ -69,6 +69,21 @@ describe('상점/설정', () => {
     expect(CONFIG.batterBaseRatio).toBeGreaterThan(0);
     expect(CONFIG.batterBaseRatio).toBeLessThan(1);
   });
+  it('선택 튜닝 값 범위와 방문 목적 경계가 대사 minAffinity 와 일치', () => {
+    expect(CONFIG.maxOrderQty).toBeGreaterThanOrEqual(1);
+    for (const r of [CONFIG.mainVisitChance, CONFIG.mainSubstituteAcceptRate, CONFIG.specialRequestChance, CONFIG.arrivalSpreadRatio]) {
+      expect(r).toBeGreaterThan(0);
+      expect(r).toBeLessThanOrEqual(1);
+    }
+    expect(CONFIG.priceMinRatio!).toBeLessThan(1);
+    expect(CONFIG.priceMaxRatio!).toBeGreaterThan(1);
+    const th = CONFIG.visitTypeAffinity!;
+    for (const id of MAIN_IDS) {
+      for (const [vt, min] of [['daily', th.daily], ['personal', th.personal]] as const) {
+        expect(SMALL_TALKS.some((t) => t.customerId === id && t.visitType === vt && t.minAffinity <= min && !t.requiresFlag), `${id} ${vt}`).toBe(true);
+      }
+    }
+  });
   it('1일차 시작 재고로 해금 메뉴 판매 가능', () => {
     const stage1 = RECIPES.filter((r) => r.unlockStage === 1);
     const makeable = stage1.reduce((sum, r) => {

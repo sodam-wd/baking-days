@@ -70,6 +70,19 @@ export const CONFIG: GameConfig = {
   bankruptcyCashThreshold: 2000, // 폐업 확인 조건 (임시): 현금이 이 값 미만이고 만들 수 있는 메뉴가 없을 때
   recommendedBuyFactor: 1.0,
   failureAllowance: 0.15,
+  // ── 선택 튜닝 값 (전부 임시 provisional) ──
+  awarenessVisitorBonus: 0.01,   // 인지도 1당 방문 +1%
+  visitorVariance: 0.2,          // 일일 방문 ±20%
+  maxOrderQty: 3,
+  mainVisitChance: 0.25,
+  mainSubstituteAcceptRate: 0.6,
+  // 대사 호감도 단계(AFFINITY_TIERS familiar 12 / friendly 30)와 일치시켜 일상·개인 SmallTalk 이 실제로 나오게 함
+  visitTypeAffinity: { daily: 12, personal: 30 },
+  specialRequestChance: 0.5,
+  leaveAnimMs: 1200,
+  priceMinRatio: 0.5,
+  priceMaxRatio: 2,
+  arrivalSpreadRatio: 0.85,
 };
 
 /** 호감도 단계 기준(임시). 대사 minAffinity 에 사용. */
