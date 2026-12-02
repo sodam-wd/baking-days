@@ -44,7 +44,7 @@ export function TitleScreen() {
       if (state) {
         gameStore.dispatch({ type: 'LOAD_STATE', state });
       } else {
-        setMessage('저장 데이터를 불러오지 못했습니다. 데이터가 손상되었을 수 있어요. 새 게임을 시작해 주세요.');
+        setMessage(`저장 데이터를 불러오지 못했습니다. ${storage.getLastLoadError() ?? '데이터가 손상되었을 수 있어요.'} 새 게임을 시작해 주세요.`);
         refresh();
       }
     } catch {

@@ -295,3 +295,8 @@ img { -webkit-user-drag: none; }
 .settle-total th, .settle-total td { font-size: 20px; color: var(--brown-dark); }
 .pos { color: #4f7a3e; }
 .neg { color: #b4402a; }
+
+.save-error { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 95; }
+.status-badge { position: absolute; left: 112px; top: 60px; z-index: 12; height: 32px; font-size: 15px; }
+.toasts.in-dialogue { left: auto; right: 16px; top: 62px; transform: none; align-items: flex-end; max-width: 560px; }
+.toasts.in-dialogue .toast { max-width: 560px; font-size: 14px; }

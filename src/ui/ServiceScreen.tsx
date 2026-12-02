@@ -63,6 +63,7 @@ export function ServiceScreen() {
     <div className={`screen service-screen stage-${s.stage}`}>
       <ServiceBackdrop stage={s.stage} />
       <Hud s={s} onCloseEarly={() => setConfirmClose(true)} />
+      <ServiceStatusBadge s={s} />
       <QueueView s={s} />
       {/* 특별 대화 중엔 같은 자리에 대화 손님이 선다(1인칭 화면 유지) */}
       {!inDialogue && <OrderingView s={s} />}
@@ -140,6 +141,18 @@ function ServiceBackdrop({ stage }: { stage: Stage }) {
   );
 }
 
+/** 유입 정지 사유 배지: 실제 마감과 특별 대화 대기를 구분 (간판과 겹치지 않게 HUD 아래 좌측) */
+function ServiceStatusBadge({ s }: { s: GameState }) {
+  const closing = s.today.closedEarly || s.clock >= s.dayEndClock;
+  const talk = s.special.status === 'pending' || s.special.status === 'drain' || s.special.status === 'dialogue';
+  let text: string | null = null;
+  if (closing) text = '마감 중 · 남은 손님만 응대';
+  else if (s.special.status === 'dialogue') text = '대화 중 · 영업 잠시 멈춤';
+  else if (talk) text = '대화 요청 · 줄 선 손님만 응대';
+  if (!text) return null;
+  return <span className={`chip status-badge ${closing ? 'chip-warn' : 'chip-event'}`} role="status">{text}</span>;
+}
+
 function Hud({ s, onCloseEarly }: { s: GameState; onCloseEarly: () => void }) {
   const stageDef = STAGES.find((d) => d.stage === s.stage);
   const remaining = selectors.remainingMs(s);
@@ -152,7 +165,6 @@ function Hud({ s, onCloseEarly }: { s: GameState; onCloseEarly: () => void }) {
         <span key={t} className="chip chip-event"><Icon name="star" size={18} /> {t}</span>
       ))}
       <span className="hud-spacer" />
-      {!s.acceptingCustomers && <span className="chip chip-warn">마감 중 · 남은 손님만 응대</span>}
       <span className={`chip chip-time ${remaining < 15000 ? 'urgent' : ''}`}><Icon name="clock" /> {formatClock(remaining)}</span>
       <span className="chip"><Icon name="coin" /> {won(s.cash)}</span>
       <button className="btn btn-small" onClick={onCloseEarly} disabled={!s.acceptingCustomers}>조기 마감</button>

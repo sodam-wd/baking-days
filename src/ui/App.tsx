@@ -64,10 +64,11 @@ export function App() {
   const phase = useGame((s) => s.phase);
   // 세로 회전 안내 중에는 영업 시계를 멈춘다
   useServiceTicker(portrait);
+  const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
     if (!autosaveStarted) {
       autosaveStarted = true;
-      startAutosave();
+      startAutosave((msg) => setSaveError(msg));
     }
   }, []);
 
@@ -98,6 +99,11 @@ export function App() {
       >
         {screen}
         <Toasts />
+        {saveError && (
+          <button className="toast toast-error save-error" onClick={() => setSaveError(null)}>
+            <b>저장 오류</b> {saveError} (이 기기의 저장 공간/브라우저 설정을 확인해 주세요)
+          </button>
+        )}
       </div>
       {portrait && (
         <div className="rotate-overlay" role="alert">

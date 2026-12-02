@@ -8,10 +8,36 @@
 import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CookQuality, PanState } from '../contracts/types';
 import { gameStore, selectors, useGame } from '../game';
-import { fillingImage } from '../assets/manifest';
 import { FISH_PATH } from './SafeImg';
 import { batterBlobPaths } from './blob';
 import { recipeOf, recipeName } from './common';
+
+/** 색 밝기 조정 (#rrggbb, amt -1~1) */
+function shade(hex: string, amt: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const ch = (v: number) => Math.round(amt >= 0 ? v + (255 - v) * amt : v * (1 + amt));
+  const r = ch((n >> 16) & 255), g = ch((n >> 8) & 255), b = ch(n & 255);
+  return `rgb(${r},${g},${b})`;
+}
+
+/** 속재료 알갱이 점 텍스처 (shapeSeed 기반 고정 배치) */
+const dotCache = new Map<number, [number, number, number, boolean][]>();
+function fillingDots(seed: number): [number, number, number, boolean][] {
+  const hit = dotCache.get(seed);
+  if (hit) return hit;
+  let a = (seed * 2654435761) >>> 0;
+  const rnd = () => ((a = (a * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const dots: [number, number, number, boolean][] = [];
+  for (let i = 0; i < 14; i++) {
+    const th = rnd() * Math.PI * 2;
+    const rr = Math.sqrt(rnd());
+    dots.push([Math.cos(th) * rr * 30, Math.sin(th) * rr * 12, 1.4 + rnd() * 2, rnd() > 0.6]);
+  }
+  dotCache.set(seed, dots);
+  return dots;
+}
 
 export const QUALITY_LABEL: Record<CookQuality, string> = { undercooked: '덜 익음', golden: '적당', burnt: '탐' };
 
@@ -145,12 +171,17 @@ export const Pan = memo(function Pan({ id }: { id: number }) {
             ))}
             {fill.filling > 0 && recipe && (
               <g clipPath={`url(#${fillClipId})`}>
-                <ellipse cx={FCX} cy={FCY} rx="44" ry="20" fill={recipe.color} />
-                <image href={fillingImage(recipe.id)} x={FCX - 48} y={FCY - 26} width="96" height="52" preserveAspectRatio="xMidYMid slice" opacity="0.9" />
+                {/* 속재료: 금형 중앙부 반죽 위 불규칙 덩어리(SVG). PNG 미사용 */}
+                {batterBlobPaths(pan.shapeSeed + 53, 1, FCX + 2, FCY, 24, 0.55).slice(0, 3).map((d, i) => (
+                  <path key={`f${i}`} d={d} fill={recipe.color} stroke={shade(recipe.color, -0.25)} strokeWidth="1.2" />
+                ))}
+                {fillingDots(pan.shapeSeed).map(([x, y, r, light], i) => (
+                  <circle key={`d${i}`} cx={FCX + x} cy={FCY + y} r={r} fill={shade(recipe.color, light ? 0.25 : -0.3)} opacity="0.85" />
+                ))}
               </g>
             )}
             {coverPaths.map((d, i) => (
-              <path key={`c${i}`} d={d} fill="#f6e2b4" opacity="0.94" stroke="#e7c78c" strokeWidth="1" />
+              <path key={`c${i}`} d={d} fill="#f6e2b4" opacity={0.8 + 0.18 * fill.cover} stroke="#e7c78c" strokeWidth="1" />
             ))}
           </g>
           {/* 뚜껑: 오른쪽 경첩, 옆으로 열림/닫힘 */}

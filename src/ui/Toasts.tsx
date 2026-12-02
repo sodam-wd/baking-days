@@ -20,11 +20,13 @@ function ToastItem({ n }: { n: Notice }) {
 /** 알림 토스트 (notices → 자동/클릭 시 DISMISS_NOTICE) */
 export function Toasts() {
   const notices = useGame((s) => s.notices);
+  // 특별 대화 중에는 손님 얼굴/대화 상자를 가리지 않도록 우측 상단으로 옮긴다
+  const inDialogue = useGame((s) => s.phase === 'service' && s.special.status === 'dialogue');
   if (!notices.length) return null;
   return (
-    <div className="toasts" aria-live="polite">
+    <div className={`toasts ${inDialogue ? 'in-dialogue' : ''}`} aria-live="polite">
       {notices.map((n) => (
-        <ToastItem key={n.id} n={n} />
+        <ToastItem key={`${n.id}-${n.clock}`} n={n} />
       ))}
     </div>
   );

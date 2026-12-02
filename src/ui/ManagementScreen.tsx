@@ -5,7 +5,7 @@ import { RECIPES, SHOP_ITEMS, STAGES } from '../data';
 import { stockImage, toolImage, bagImage, menuImage } from '../assets/manifest';
 import { SafeImg, FishFallback } from './SafeImg';
 import { ShopFront } from './ShopFront';
-import { ConfirmDialog, Icon, grams, won, recipeName } from './common';
+import { Icon, grams, won } from './common';
 
 type Tab = 'buy' | 'price' | 'expand' | 'history';
 
@@ -69,16 +69,15 @@ export function ManagementScreen() {
         </div>
       </div>
       {bankrupt && !dismissBankrupt && (
-        <ConfirmDialog
-          title="가게 운영이 어려워졌어요"
-          confirmText="폐업하기"
-          cancelText="조금 더 버텨 보기"
-          danger
-          onCancel={() => setDismissBankrupt(true)}
-          onConfirm={() => gameStore.dispatch({ type: 'CONFIRM_CLOSE_SHOP' })}
-        >
-          남은 돈으로는 장사를 이어가기 어렵습니다. 폐업하면 이번 가게 이야기가 끝납니다.
-        </ConfirmDialog>
+        <div className="modal-backdrop" role="alertdialog" aria-label="운영 위기 경고">
+          <div className="modal">
+            <h2>가게 운영이 어려워졌어요</h2>
+            <p>남은 돈과 재료로는 장사를 이어가기 어렵습니다. 오늘 영업 후에도 회복하지 못하면 폐업 확인 화면으로 넘어갑니다.</p>
+            <div className="modal-actions">
+              <button className="btn btn-primary" onClick={() => setDismissBankrupt(true)}>확인</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
